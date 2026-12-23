@@ -1,0 +1,1 @@
+import{n as e,t}from"./jsx-runtime-B-hcVAMW.js";e();var n=t(),r=({width:e=`100%`,height:t=`14px`,className:r=``,count:i=1})=>(0,n.jsx)(`div`,{className:`data-skeleton-wrap ${r}`,children:Array.from({length:i}).map((r,i)=>(0,n.jsx)(`div`,{className:`data-skeleton`,style:{width:typeof e==`number`?`${e}px`:e,height:typeof t==`number`?`${t}px`:t}},i))});export{r as t};

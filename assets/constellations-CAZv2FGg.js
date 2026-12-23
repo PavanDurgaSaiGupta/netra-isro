@@ -1,0 +1,1 @@
+import{o as e}from"./SatelliteContext-D2oKA0bV.js";var t=[`irnss`,`gps-ops`,`galileo`,`beidou`],n={irnss:`IRNSS`,"gps-ops":`GPS`,galileo:`GALILEO`,beidou:`BEIDOU`};function r(t){let n={irnss:[],"gps-ops":[],galileo:[],beidou:[]};for(let r of t?.feeds.active??[]){let t=e(r.OBJECT_NAME);t&&n[t].push({noradId:+r.NORAD_CAT_ID,omm:r})}return n}export{n,r,t};
