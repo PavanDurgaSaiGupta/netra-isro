@@ -83,14 +83,15 @@ check(await synchronize(snapshot,unchanged,now+3*HOUR)===null && calls===1,'unch
 calls=0
 await assert.rejects(synchronize(snapshot,async()=>++calls===1 ? directory('14:00:00') : new Response('',{status:403}),now+3*HOUR),/403/)
 check(calls===2 && validSnapshot(snapshot,now),'stop at first blocked request and retain the prior catalog')
+check(await synchronize(snapshot,unchanged,now+3*HOUR,Date.now,now+2.5*HOUR)===null && calls===2,'unchanged releases also respect the hourly directory limit')
 const sources=[]
-const refreshed=await synchronize(snapshot,async url=>{
+const refreshed=await synchronize({...snapshot,retrievedAt:now+1.8*HOUR},async url=>{
   const group = new URL(url).searchParams.get('GROUP')
   if (!group) return directory('14:00:00')
   sources.push(group)
   return new Response(csv[group].replaceAll('T11:00:00','T09:00:00'))
 },now+3*HOUR,()=>now+3*HOUR)
-check(refreshed.publishedAt===now+2*HOUR && sources.join()===FEEDS.join(),'publish a newer complete CSV release with one request per group')
+check(refreshed.publishedAt===now+2*HOUR && sources.join()===FEEDS.join(),'fetch the next release once per group even after a late previous download')
 check(epochMs(catalogItems(refreshed).find(s=>s.noradId===100607).omm)===now-HOUR,'a later release cannot roll an individual object back to an older epoch')
 console.log(failed === 0 ? 'ALL TESTS PASSED' : `SOME TESTS FAILED (${failed})`)
 process.exit(failed === 0 ? 0 : 1)

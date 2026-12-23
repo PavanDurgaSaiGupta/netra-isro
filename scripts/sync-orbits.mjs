@@ -29,8 +29,10 @@ export function buildSnapshot(csv, publishedAt, retrievedAt) {
   return snapshot
 }
 
-export async function synchronize(previous, request = fetch, now = Date.now(), clock = Date.now) {
-  if (previous && now - previous.retrievedAt < 2*HOUR) return null
+export async function synchronize(previous, request = fetch, now = Date.now(), clock = Date.now, lastCheck = 0) {
+  // GP releases have their own timetable. A late download should not skip
+  // the following release. Guard directory reads separately from GP downloads.
+  if (now - Math.max(lastCheck,previous?.retrievedAt ?? 0) <= HOUR) return null
   async function get(path) {
     const response = await request('https://celestrak.org/NORAD/elements/'+path, {
       redirect:'manual', signal:AbortSignal.timeout(45000),
@@ -70,10 +72,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const file = process.argv[2]
   const previous = JSON.parse(await readFile(file,'utf8'))
   if (!validSnapshot(previous)) throw new Error('Previous catalog failed validation')
-  const snapshot = await synchronize(previous)
+  const checkedFile = file + '.checked'
+  const lastCheck = Number(await readFile(checkedFile,'utf8').catch(error=>{
+    if (error.code==='ENOENT') return 0
+    throw error
+  }))
+  const now = Date.now()
+  const snapshot = await synchronize(previous,fetch,now,Date.now,lastCheck)
   if (snapshot) {
     await writeFile(file+'.tmp',JSON.stringify(snapshot)+'\n')
     await rename(file+'.tmp',file)
-    console.log('New catalog',Object.entries(snapshot.feeds).map(([name,rows])=>[name,rows.length]))
-  } else console.log('No new GP release due.')
+    const old = new Map(Object.values(previous.feeds).flat().map(row=>[row.NORAD_CAT_ID,epochMs(row)]))
+    const rows = Object.values(snapshot.feeds).flat()
+    const advanced = rows.filter(row=>old.has(row.NORAD_CAT_ID) && epochMs(row)>old.get(row.NORAD_CAT_ID))
+    console.log('New provider release',new Date(snapshot.publishedAt).toISOString(),advanced.length,'updated epochs including navigation overlays')
+  } else if (now - Math.max(lastCheck,previous.retrievedAt)>HOUR) {
+    await writeFile(checkedFile,String(Date.now())+'\n')
+    console.log('Directory checked. No newer GP release.')
+  } else console.log('Directory check skipped within one hour of the last check.')
 }

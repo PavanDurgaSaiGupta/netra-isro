@@ -51,7 +51,7 @@ export default function DataHealth({onSelect,recent,setRecent}:{recent:boolean,s
       )}</div>
     </details>}
     <p>Positions are SGP4 estimates. An epoch is the reference time for each object's orbital data. Older elements can give less accurate predictions.</p>
-    <p>The shared catalog checks for releases every 3 hours. This device checks the snapshot every 30 minutes while open.</p>
+    <p>The shared catalog checks for releases every 2 hours. This device checks the snapshot every 30 minutes while open.</p>
     <div className="layer-list">
       <button disabled={checking} onClick={async()=>{
         setChecking(true)

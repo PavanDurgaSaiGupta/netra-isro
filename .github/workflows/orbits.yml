@@ -1,7 +1,7 @@
 name: Refresh orbital data
 on:
   schedule:
-    - cron: '37 */3 * * *'
+    - cron: '37 */2 * * *'
   workflow_dispatch:
 
 permissions:
@@ -35,11 +35,16 @@ jobs:
       - name: Publish only a validated change
         working-directory: snapshot
         run: |
-          if git diff --quiet -- catalog.json; then exit 0; fi
+          git add catalog.json
+          if test -f catalog.json.checked; then git add catalog.json.checked; fi
+          if git diff --cached --quiet; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add catalog.json
-          git commit -m 'Refresh CelesTrak orbital snapshot'
+          if git diff --cached --quiet -- catalog.json; then
+            git commit -m 'Record unchanged CelesTrak release check'
+          else
+            git commit -m 'Refresh CelesTrak orbital snapshot'
+          fi
           git push origin HEAD:netra-data
       - name: Verify public snapshot and propagation
         run: node --import tsx scripts/verify-orbits.mjs snapshot/catalog.json
