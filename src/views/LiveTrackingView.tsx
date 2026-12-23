@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, useEffect, useRef, useMemo } from 'react'
 import { useSatellites } from '../context/SatelliteContext'
+import { TEST_MS } from '../lib/frameTest'
 import {epochMs,HOUR} from '../services/snapshot'
 import DataHealth, {useWallTime} from '../components/console/DataHealth'
 import OrbitMap from '../components/OrbitMap'
@@ -55,10 +56,15 @@ export default function LiveTrackingView() {
   useEffect(()=>{
     if (!testing) return
     const cancel = ()=>finishTest('Test interrupted. Keep the 3D cockpit visible for six seconds.')
-    if (map || failed || economy) cancel()
+    if (map || failed || economy || document.hidden) {
+      cancel()
+      return
+    }
+    window.addEventListener('pagehide',cancel)
     document.addEventListener('visibilitychange',cancel)
-    const timeout = window.setTimeout(cancel,12000)
+    const timeout = window.setTimeout(cancel,TEST_MS*2)
     return ()=>{
+      window.removeEventListener('pagehide',cancel)
       document.removeEventListener('visibilitychange',cancel)
       window.clearTimeout(timeout)
     }
@@ -175,8 +181,8 @@ export default function LiveTrackingView() {
             {panel==='Data health' && <DataHealth recent={recent} setRecent={setRecent} onSelect={select}/>}
             {panel==='Layers' && <>
               <div className="layer-list">
-                <button aria-pressed={map || failed} onClick={()=>{setReady(false);setMap(!(map || failed));setFailed(false);setPanel(null)}}>{failed?'Retry 3D':'2D map'}</button>
-                <button aria-pressed={economy} disabled={map || failed} onClick={()=>{setEconomy(!economy);setRotate(false)}}>Battery saver</button>
+                <button aria-pressed={map || failed} onClick={()=>{setReport('');setReady(false);setMap(!(map || failed));setFailed(false);setPanel(null)}}>{failed?'Retry 3D':'2D map'}</button>
+                <button aria-pressed={economy} disabled={map || failed} onClick={()=>{setReport('');setEconomy(!economy);setRotate(false)}}>Battery saver</button>
               </div>
               <div hidden={map || failed}>
               <div className="layer-list">
@@ -185,12 +191,12 @@ export default function LiveTrackingView() {
                 <button aria-pressed={rotate} disabled={!!selectedSat || economy} onClick={()=>setRotate(!rotate)}>Auto rotate</button>
               </div>
               <div className="layer-list">
-                <button disabled={!ready || economy || testing} onClick={()=>{setReport('');setTesting(true)}}>
-                  {testing?'Measuring frames…':'Run 6s frame test'}
+                <button disabled={!ready || economy} onClick={()=>{setReport('');setTesting(!testing)}}>
+                  {testing?'Cancel frame test':'Run 6s frame test'}
                 </button>
               </div>
-              <p role="status">{testing?'Keep this tab visible. You can close Layers and move the globe.':report ||
-                (economy?'Turn off Battery saver to test continuous rendering.':'Measures this browser’s 3D frame rate. Results stay on this device.')}</p>
+              <p role="status">{testing?'Measuring frames… Keep this tab visible for six seconds. You can close Layers and move the globe.':
+                economy?'Turn off Battery saver to test continuous rendering.':report || 'Measures this browser’s 3D frame rate. Results stay on this device.'}</p>
               <p>Navigation constellations</p>
               <div className="layer-list">{CONSTELLATION_GROUPS.map(g=>
                 <button className="constellation-lens__pill" key={g} disabled={!groups?.[g].length}

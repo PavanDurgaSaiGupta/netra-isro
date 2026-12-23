@@ -1,4 +1,5 @@
 import {snapshot,now,csv} from './tests/orbitFixture.mjs'
+import {startFrameSample,sampleFrame} from './src/lib/frameTest.ts'
 import assert from 'node:assert/strict'
 import {buildSnapshot, synchronize} from './scripts/sync-orbits.mjs'
 import {CATALOG_URL,catalogItems} from './src/services/catalog.ts'
@@ -68,6 +69,16 @@ check(flightDuration(0) === 1.0, 'flight duration floored at 1.0s')
 check(flightDuration(10) === 1.75, 'flight duration capped at 1.75s for long hops')
 check(Math.abs(flightDuration(4) - 1.42) < 1e-9, 'flight duration scales linearly mid-range')
 
+const sample = startFrameSample()
+for (let i=0;i<300;i++) assert.equal(sampleFrame(sample,i*20,390,540),undefined)
+assert.match(sampleFrame(sample,6000,390,540),/50 FPS average .* 20 ms p95 frame time .* 390 × 540 px. 0 of 300 frames/)
+assert.equal(sampleFrame(sample,6100,390,540),undefined)
+const resize = startFrameSample()
+sampleFrame(resize,0,390,540)
+assert.match(sampleFrame(resize,20,540,390),/size changed/)
+const blocked = startFrameSample()
+sampleFrame(blocked,0,390,540)
+assert.match(sampleFrame(blocked,6900,390,540),/Too few frames/)
 const catalog = catalogItems(snapshot)
 const eos = catalog.find(s=>s.noradId===100607)
 check(catalog.length===15 && catalog.filter(s=>s.type==='debris').length===4,'deduplicate IDs and keep navigation overlays separate')

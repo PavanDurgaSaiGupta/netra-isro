@@ -11,6 +11,7 @@ export interface QualityProfile {
   shadows: boolean
   shadowMapSize: number
   targetFps: number
+  isMobile: boolean
 }
 
 const HIGH_PROFILE: QualityProfile = {
@@ -19,6 +20,7 @@ const HIGH_PROFILE: QualityProfile = {
   dpr: [1, 1.75],
   starCount: 1200,
   sphereSegments: 64,
+  isMobile: false,
   shadows: true,
   shadowMapSize: 2048,
   targetFps: 60,
@@ -30,6 +32,7 @@ const MEDIUM_PROFILE: QualityProfile = {
   dpr: [1, 1.35],
   starCount: 750,
   sphereSegments: 48,
+  isMobile: false,
   shadows: true,
   shadowMapSize: 1024,
   targetFps: 60,
@@ -39,8 +42,9 @@ const LOW_PROFILE: QualityProfile = {
   tier: 'LOW',
   label: 'TIER-3 MOBILE-OPT // 60 FPS',
   dpr: [1, 1.0],
-  starCount: 400,
-  sphereSegments: 36,
+  starCount: 220,
+  sphereSegments: 28,
+  isMobile: true,
   shadows: false,
   shadowMapSize: 512,
   targetFps: 60,
@@ -53,9 +57,8 @@ export function detectDeviceProfile(): QualityProfile {
   const cores = navigator.hardwareConcurrency ?? 4
   const memory = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 4
 
-  if (isMobile || cores <= 4 || memory < 4) {
-    return LOW_PROFILE
-  }
+  if (isMobile) return LOW_PROFILE
+  if (cores <= 4 || memory < 4) return MEDIUM_PROFILE
   if (cores <= 6 || window.innerWidth < 1200) {
     return MEDIUM_PROFILE
   }
@@ -84,7 +87,7 @@ const RECOVER_WINDOWS = 6
  * change-gated (≥2 fps drift or a tier change) to keep consumers from
  * re-rendering on every one-second sample.
  */
-export function useAdaptiveRendering() {
+export function useAdaptiveRendering(monitor=true) {
   const [profile, setProfile] = useState<QualityProfile>(detectDeviceProfile)
   const [currentFps, setCurrentFps] = useState(60)
 
@@ -112,7 +115,7 @@ export function useAdaptiveRendering() {
   // the floor demote one tier; six consecutive windows at/above the recovery
   // threshold promote one tier back, capped at the detected ceiling.
   useEffect(() => {
-    if (typeof window === 'undefined') return
+    if (!monitor || typeof window === 'undefined') return
     let raf = 0
     let alive = true
     let frames = 0
@@ -171,7 +174,7 @@ export function useAdaptiveRendering() {
       alive = false
       cancelAnimationFrame(raf)
     }
-  }, [])
+  }, [monitor])
 
   return {
     profile,

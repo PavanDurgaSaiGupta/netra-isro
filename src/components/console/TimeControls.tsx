@@ -89,7 +89,9 @@ export default function TimeControls() {
         onClick={() => setTimeRate(paused ? 1 : 0)}
         title={paused ? 'Resume mission clock (rate 1×)' : 'Freeze mission clock (rate 0)'}
       >
-        {paused ? '▶' : '⏸'}
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+          <path d={paused?'M3 1L15 8L3 15Z':'M3 2H7V14H3ZM9 2H13V14H9Z'}/>
+        </svg>
       </button>
       <button
         type="button"

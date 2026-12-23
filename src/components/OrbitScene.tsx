@@ -1,5 +1,6 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { startFrameSample, sampleFrame } from '../lib/frameTest'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import * as THREE from 'three'
@@ -16,7 +17,7 @@ import { Earth, EarthFallback } from './orbit/Earth'
 import SatelliteMarker from './orbit/SatelliteMarker'
 import { LabelDeconflict } from './orbit/LabelDeconflict'
 import CameraController from './orbit/CameraController'
-import { useAdaptiveRendering, isWebGLAvailable } from '../lib/adaptiveRendering'
+import { useAdaptiveRendering, detectDeviceProfile, isWebGLAvailable } from '../lib/adaptiveRendering'
 
 function Starfield3D({ count }: { count: number }) {
   const geo = useMemo(() => {
@@ -208,27 +209,24 @@ function ConstellationPoints({
 // Count actual Three.js frame callbacks. Background tabs and demand rendering
 // are excluded so an idle interval cannot masquerade as a GPU slowdown.
 function FrameTest({finish}:{finish:(message:string)=>void}) {
-  const sample = useRef({start:0,last:0,intervals:[] as number[],done:false})
+  const sample = useMemo(()=>startFrameSample(),[])
   useFrame(({gl})=>{
-    const state=sample.current
-    if (state.done || document.hidden) return
-    const now=performance.now()
-    if (!state.start) {
-      state.start=state.last=now
-      return
-    }
-    state.intervals.push(now-state.last)
-    state.last=now
-    const duration=now-state.start
-    if (duration<6000) return
-    state.done=true
-    const gaps=state.intervals.sort((a,b)=>a-b)
-    const fps=Math.round(gaps.length*1000/duration)
-    const p95=Math.round(gaps[Math.ceil(gaps.length*.95)-1])
-    const canvas=gl.domElement
-    finish(fps+' FPS average · '+p95+' ms p95 frame time · '+canvas.width+' × '+canvas.height+' px. '+
-      (fps<30?'Try Battery saver or the 2D map.':''))
+    if (document.hidden || gl.getContext().isContextLost()) return
+    const canvas = gl.domElement
+    const message = sampleFrame(sample,performance.now(),canvas.width,canvas.height)
+    if (message) finish(message)
   })
+  return null
+}
+
+function AdaptiveProfile({economy,report}:{economy:boolean,report:boolean}) {
+  const {profile}=useAdaptiveRendering(!economy && !report)
+  const {invalidate}=useThree()
+  const last=useRef('')
+  useEffect(()=>{
+    if(last.current && last.current!==profile.tier) invalidate()
+    last.current=profile.tier
+  },[profile.tier,invalidate])
   return null
 }
 
@@ -284,7 +282,9 @@ const earthSphere = new THREE.Sphere(new THREE.Vector3(),2)
 export default function OrbitScene({filteredSatellites,onTestComplete,economy,trails,labels,rotate,groups,activeGroups,onSelect,onReady,onUnavailable}: SceneProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null)
   const { selectedSat, recenterTrigger, resetViewTrigger, timeRate } = useSatellites()
-  const { profile } = useAdaptiveRendering()
+  const [profile,setProfile]=useState(()=>detectDeviceProfile())
+  const {profile:adaptive}=useAdaptiveRendering(!economy && !onTestComplete)
+  useEffect(()=>setProfile(adaptive),[adaptive])
   const hasWebGL = useMemo(() => isWebGLAvailable(), [])
   useEffect(()=>{ onUnavailable(!hasWebGL) },[hasWebGL,onUnavailable])
   const markers = selectedSat && !filteredSatellites.some(s=>s.id===selectedSat.id)
@@ -310,9 +310,9 @@ export default function OrbitScene({filteredSatellites,onTestComplete,economy,tr
         }}
         frameloop={economy?'demand':'always'}
         shadows={false}
-        dpr={economy ? 0.85 : profile.dpr}
+        dpr={economy ? 0.85 : profile.dpr[0]}
         camera={{ position: [1.75, 2.95, -7.35], fov: 45 }}
-        gl={{ antialias: true, alpha: true }}
+        gl={{ antialias: !profile.isMobile, alpha: true, powerPreference:profile.isMobile?"low-power":"high-performance" }}
       >
         <ambientLight color="#aecbff" intensity={0.53} />
         <directionalLight
@@ -324,6 +324,7 @@ export default function OrbitScene({filteredSatellites,onTestComplete,economy,tr
         <Suspense fallback={<EarthFallback />}>
           <Earth segments={economy ? 32 : profile.sphereSegments} />
           <GroundStationBeam />
+          <AdaptiveProfile economy={economy} report={!!onTestComplete} />
           <FirstFrame onReady={onReady} />
           {onTestComplete && <FrameTest finish={onTestComplete}/>}
           <Starfield3D count={economy ? 240 : profile.starCount} />

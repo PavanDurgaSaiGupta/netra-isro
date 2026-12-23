@@ -35,6 +35,7 @@
   border:1px solid #2a394b;
   border-radius:7px;
   cursor:pointer;
+  font-family:inherit;
   font-size:12px;
   font-weight:550;
   white-space:nowrap;
