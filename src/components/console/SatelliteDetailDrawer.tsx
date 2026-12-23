@@ -1,3 +1,4 @@
+import { useNavigate, useLocation } from 'react-router-dom'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { DUR, EASE, gsap, prefersReducedMotion, stagger, useGSAP } from '../../lib/motion'
 import { useSatellites } from '../../context/SatelliteContext'
@@ -30,7 +31,9 @@ const RISK_LEVELS: Record<SatelliteItem['conjunctionRisk'], { label: string; wid
 const EXIT_SLIDE_MS = 240
 
 export default function SatelliteDetailDrawer() {
-  const { selectedSat, satellites, setSelectedSat, triggerRecenter, triggerResetView } = useSatellites()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const { selectedSat, simTime: nowMs, filteredSatellites: satellites, setSelectedSat, triggerRecenter, triggerResetView } = useSatellites()
   const drawerRef = useRef<HTMLElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const selectedId = selectedSat?.id ?? null
@@ -59,34 +62,15 @@ export default function SatelliteDetailDrawer() {
     }
   }, [noradId])
 
-  // NEXT PASS OVER ISTRAC — pass prediction (contract item 4), computed ONLY for the
-  // selected satellite, once per selection: memoized on the element-set key (the
-  // service caches per noradId for the session, so re-selecting an object is free),
-  // never per frame. The 1 Hz interval exists only to move the countdown state and
-  // requests one recompute once every predicted pass in the window has set.
+  // Refresh the prediction window on mission minutes. Count down at simulation time.
   const sat = selectedSat || displaySat
   const tleKey = sat ? `${sat.noradId}|${sat.tle1}|${sat.tle2}` : null
-  const [passNonce, setPassNonce] = useState(0)
-  const [nowMs, setNowMs] = useState(() => Date.now())
-  // The nonce rides in the memo key: bumping it re-runs prediction from `now`.
-  const passKey = tleKey ? `${tleKey}|${passNonce}` : null
+  const windowStart = Math.floor(nowMs / 60000) * 60000
   const passes = useMemo<PassPrediction[] | null>(() => {
-    if (!passKey) return null
-    const [noradStr, tle1, tle2] = passKey.split('|')
-    return predictPasses({ noradId: Number(noradStr), tle1, tle2 })
-  }, [passKey])
-  const lastLosMs = passes && passes.length > 0 ? passes[passes.length - 1].losMs : 0
-  useEffect(() => {
-    if (!lastLosMs) return
-    const id = setInterval(() => {
-      if (Date.now() > lastLosMs) {
-        setPassNonce((n) => n + 1) // window exhausted — repredict from now
-        return
-      }
-      setNowMs(Date.now())
-    }, 1000)
-    return () => clearInterval(id)
-  }, [lastLosMs])
+    if (!tleKey) return null
+    const [id, tle1, tle2] = tleKey.split('|')
+    return predictPasses({ noradId: Number(id), tle1, tle2 }, 48, undefined, windowStart)
+  }, [tleKey, windowStart])
 
   // Drawer open / close slide — owned by REACT STATE + CSS (the token system's
   // --open modifier), NOT by GSAP tweens: in dev, StrictMode double-mounts the
@@ -113,6 +97,7 @@ export default function SatelliteDetailDrawer() {
   useGSAP(
     () => {
       if (!selectedId) return
+      drawerRef.current?.scrollTo({top:0})
       const body = bodyRef.current
       if (!body || prefersReducedMotion()) return
       const groups = gsap.utils.toArray<HTMLElement>('.sat-drawer__group', body)
@@ -189,7 +174,7 @@ export default function SatelliteDetailDrawer() {
         <div className="sat-drawer__switcher hud-text">
           <button
             type="button"
-            className="sat-drawer__switcher-btn"
+            className="sat-drawer__switcher-btn" disabled={satellites.length < 2}
             onClick={handlePrev}
             title="Fly camera to previous satellite"
           >
@@ -200,7 +185,7 @@ export default function SatelliteDetailDrawer() {
           </span>
           <button
             type="button"
-            className="sat-drawer__switcher-btn"
+            className="sat-drawer__switcher-btn" disabled={satellites.length < 2}
             onClick={handleNext}
             title="Fly camera to next satellite"
           >
@@ -263,7 +248,7 @@ export default function SatelliteDetailDrawer() {
             {/* Conjunction Risk Meter — driven by the item's real screening value */}
             <div className="sat-drawer__risk-card">
               <div className="sat-drawer__risk-head hud-text">
-                <span>CONJUNCTION RISK (24H)</span>
+                <span>EXAMPLE RISK · SIMULATION</span>
                 <span style={{ color: risk.color, fontWeight: 700 }}>{risk.label}</span>
               </div>
               <div className="sat-drawer__risk-bar">
@@ -463,11 +448,12 @@ export default function SatelliteDetailDrawer() {
                 type="button"
                 className="sat-drawer__btn sat-drawer__btn--secondary"
                 onClick={() => {
-                  triggerRecenter()
+                  if (pathname === '/tracking') triggerRecenter()
+                  else navigate('/tracking')
                 }}
                 title="Fly camera to focus closely on this object in 3D"
               >
-                <HudIcon name="center" /> RECENTER SATELLITE
+                <HudIcon name="center" /> {pathname === '/tracking' ? 'RECENTER SATELLITE' : 'OPEN IN COCKPIT'}
               </button>
               <button
                 type="button"

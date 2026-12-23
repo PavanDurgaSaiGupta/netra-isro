@@ -58,7 +58,7 @@ interface SidebarProps {
 export default function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
   const location = useLocation()
   const navigate = useNavigate()
-  const isCockpit = location.pathname === '/tracking'
+  const isCockpit = location.pathname === '/tracking' && !mobileOpen
   const [hoverIndex, setHoverIndex] = useState<number | null>(null)
 
   // Close mobile sidebar on Escape key
@@ -145,7 +145,7 @@ export default function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarPr
               <NavLink
                 to={contact.to}
                 className={({ isActive }) =>
-                  `radar-nav__label hud-text${isActive ? ' radar-nav__label--locked' : ''}${
+                  `radar-nav__label hud-text${isActive || (contact.to === '/overview' && location.pathname === '/') ? ' radar-nav__label--locked' : ''}${
                     hoverIndex === i ? ' radar-nav__label--acquiring' : ''
                   }`
                 }
@@ -164,8 +164,8 @@ export default function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarPr
 
         {/* Version / org id */}
         <footer className="radar-nav__meta hud-text hud__dim">
-          <span>NETRA CONSOLE v2.6</span>
-          <span>ISRO / ISTRAC</span>
+          <span>NETRA  /  03</span>
+          <span>ORBITAL EXPLORER</span>
         </footer>
       </aside>
     </>

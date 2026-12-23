@@ -20,13 +20,13 @@ export interface SatelliteCatalogStats {
   total: number
   isroCount: number
   debrisCount: number
-  apiStatus: 'ONLINE' | 'SYNCING' | 'STANDBY'
+  apiStatus: 'ONLINE' | 'PARTIAL' | 'SYNCING' | 'STANDBY'
   dataSource: 'celestrak' | 'wheretheiss' | 'cached' | 'seed'
   lastSyncTime: string
 }
 
 /** Outcome of one catalog sync attempt (drives the provider's retry loop). */
-export type CatalogSyncStatus = 'ONLINE' | 'CACHE' | 'SEED' | 'STALE'
+export type CatalogSyncStatus = 'ONLINE' | 'PARTIAL' | 'CACHE' | 'SEED' | 'STALE'
 
 const SatelliteStatsContext = createContext<SatelliteCatalogStats | null>(null)
 
@@ -47,7 +47,7 @@ interface SatelliteContextType {
   triggerRecenter: () => void
   resetViewTrigger: number
   triggerResetView: () => void
-  apiStatus: 'ONLINE' | 'SYNCING' | 'STANDBY'
+  apiStatus: 'ONLINE' | 'PARTIAL' | 'SYNCING' | 'STANDBY'
   lastSyncTime: string
   refreshData: () => Promise<CatalogSyncStatus>
   /** Mission sim time (ms epoch) — satellites propagate at this instant, not wall clock. */
@@ -134,7 +134,7 @@ export const SatelliteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [timeRate, setTimeRateState] = useState(1)
   const [timeOffsetMs, setTimeOffsetMs] = useState(0)
 
-  const [apiStatus, setApiStatus] = useState<'ONLINE' | 'SYNCING' | 'STANDBY'>('SYNCING')
+  const [apiStatus, setApiStatus] = useState<'ONLINE' | 'PARTIAL' | 'SYNCING' | 'STANDBY'>('SYNCING')
   const [lastSyncTime, setLastSyncTime] = useState('DEMO ELEMENTS')
   const [recenterTrigger, setRecenterTrigger] = useState(0)
   const [resetViewTrigger, setResetViewTrigger] = useState(0)
@@ -151,8 +151,8 @@ export const SatelliteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const live = await fetchLiveCelesTrak()
       if (request !== requestRef.current) return 'STALE'
       setRawCatalog(live.items)
-      setDataSource(live.status === 'ONLINE' ? 'celestrak' : live.status === 'CACHE' ? 'cached' : 'seed')
-      setApiStatus(live.status === 'ONLINE' ? 'ONLINE' : 'STANDBY')
+      setDataSource(live.status === 'ONLINE' || live.status === 'PARTIAL' ? 'celestrak' : live.status === 'CACHE' ? 'cached' : 'seed')
+      setApiStatus(live.status === 'ONLINE' || live.status === 'PARTIAL' ? live.status : 'STANDBY')
       setLastSyncTime(live.fetchedAt ? `${formatIST(new Date(live.fetchedAt))} IST${live.status === 'CACHE' ? ' / CACHED' : ''}` : 'DEMO ELEMENTS')
       return live.status
     } catch {
@@ -177,6 +177,7 @@ export const SatelliteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (disposed || status === 'STALE') return
       if (status === 'ONLINE') {
         failures = 0
+        timer = setTimeout(sync, 15 * 60_000)
         return
       }
       failures += 1
@@ -194,7 +195,7 @@ export const SatelliteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useEffect(() => {
     const id = setInterval(() => {
       const now = Date.now()
-      const elapsed = Math.min(Math.max(now - lastTickAtRef.current, 0), 60000)
+      const elapsed = Math.max(now - lastTickAtRef.current, 0)
       lastTickAtRef.current = now
       simTimeRef.current += Math.round(elapsed * timeRateRef.current)
       setTick(simTimeRef.current)
@@ -208,6 +209,11 @@ export const SatelliteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // immediately so the whole console reacts in the same frame.
   const setTimeRate = useCallback((rate: number) => {
     const next = Number.isFinite(rate) ? Math.max(0, rate) : 1
+    const now = Date.now()
+    simTimeRef.current += Math.round(Math.max(now - lastTickAtRef.current, 0) * timeRateRef.current)
+    lastTickAtRef.current = now
+    setTick(simTimeRef.current)
+    setTimeOffsetMs(simTimeRef.current - now)
     timeRateRef.current = next
     setTimeRateState(next)
   }, [])
@@ -236,7 +242,7 @@ export const SatelliteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const satellites = useMemo(() => {
     const now = new Date(tick)
     return rawCatalog
-      .map((item) => computeState(item, now, SEED_TLES.has(`${item.tle1}|${item.tle2}`) ? 'seed' : dataSource))
+      .map((item) => computeState(item, now, SEED_TLES.has(`${item.tle1}|${item.tle2}`) ? 'seed' : item.stale ? 'cached' : dataSource))
       .filter((s): s is SatelliteItem => Boolean(s))
   }, [rawCatalog, tick, dataSource])
 

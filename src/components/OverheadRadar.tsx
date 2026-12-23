@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { fetchLiveISS, type SatelliteItem } from '../services/satelliteData'
+import { useSatellites } from '../context/SatelliteContext'
+import { type SatelliteItem } from '../services/satelliteData'
 import { fetchSubpointRegion } from '../services/issTrack'
 import HudIcon from './HudIcon'
 import {
@@ -20,24 +21,16 @@ const COVERAGE_KM = 3200
 const isISS = (sat: SatelliteItem) => sat.noradId === 25544 || sat.id === 'iss-zarya'
 
 export default function OverheadRadar({ satellites, onSelectSat }: Props) {
-  const [issData, setIssData] = useState<{
-    lat: number
-    lng: number
-    altKm: number
-    speedKmS: number
-    visibility: string
-    azimuthDeg: number
-    elevationDeg: number
-    rangeKm: number
-  } | null>(null)
-
+  const { simTime: issNowMs, timeRate, timeOffsetMs } = useSatellites()
+  const issData = satellites.find(isISS)
   const [collapsed, setCollapsed] = useState(false)
 
   // Sub-point region — one small reverse geocode per half-degree of movement
   // (~7 minutes of ISS travel), so the readout updates without hammering the API.
   const [region, setRegion] = useState<string | null>(null)
-  const geoKey = issData ? `${(Math.round(issData.lat * 2) / 2).toFixed(2)},${(Math.round(issData.lng * 2) / 2).toFixed(2)}` : ''
+  const geoKey = issData && timeRate === 1 && Math.abs(timeOffsetMs) < 2500 && issData.source !== 'seed' ? `${(Math.round(issData.lat * 2) / 2).toFixed(2)},${(Math.round(issData.lng * 2) / 2).toFixed(2)}` : ''
   useEffect(() => {
+    setRegion(null)
     if (!geoKey) return
     let alive = true
     const [lat, lng] = geoKey.split(',').map(Number)
@@ -51,52 +44,13 @@ export default function OverheadRadar({ satellites, onSelectSat }: Props) {
     }
   }, [geoKey])
 
-  // Fetch ISS position every 6 seconds
-  useEffect(() => {
-    let alive = true
-    const updateISS = async () => {
-      const data = await fetchLiveISS()
-      if (alive && data) setIssData(data)
-    }
-    updateISS()
-    const id = setInterval(updateISS, 6000)
-    return () => {
-      alive = false
-      clearInterval(id)
-    }
-  }, [])
-
-  // NEXT PASS one-liner (contract item 4) — ISS pass prediction over ISTRAC. This
-  // component has no selected-object prop, so the tracked object is the ISS
-  // (noradId 25544 / iss-zarya), matching the LOCK ISS feed below. Computed once
-  // per element set — memoized on the TLE key, session-cached in the service,
-  // never per frame; a 1 Hz interval moves the countdown text and repredicts once
-  // every predicted pass has set.
-  const issSat = satellites.find((s) => isISS(s)) ?? null
-  const issTleKey = issSat ? `${issSat.noradId}|${issSat.tle1}|${issSat.tle2}` : null
-  const [issPassNonce, setIssPassNonce] = useState(0)
-  const [issNowMs, setIssNowMs] = useState(() => Date.now())
-  // The nonce rides in the memo key: bumping it re-runs prediction from `now`.
-  const issPassKey = issTleKey ? `${issTleKey}|${issPassNonce}` : null
+  const issTleKey = issData ? issData.tle1 + '|' + issData.tle2 : null
+  const windowStart = Math.floor(issNowMs / 60000) * 60000
   const issPasses = useMemo<PassPrediction[] | null>(() => {
-    if (!issPassKey) return null
-    const [noradStr, tle1, tle2] = issPassKey.split('|')
-    return predictPasses({ noradId: Number(noradStr), tle1, tle2 })
-  }, [issPassKey])
-  const issLastLosMs =
-    issPasses && issPasses.length > 0 ? issPasses[issPasses.length - 1].losMs : 0
-  useEffect(() => {
-    if (!issLastLosMs) return
-    const id = setInterval(() => {
-      if (Date.now() > issLastLosMs) {
-        setIssPassNonce((n) => n + 1) // window exhausted — repredict from now
-        return
-      }
-      setIssNowMs(Date.now())
-    }, 1000)
-    return () => clearInterval(id)
-  }, [issLastLosMs])
-
+    if (!issTleKey) return null
+    const [tle1,tle2] = issTleKey.split('|')
+    return predictPasses({ noradId: 25544, tle1, tle2 }, 48, undefined, windowStart)
+  }, [issTleKey, windowStart])
   const issNext = describeNextPass(issPasses, issNowMs)
   let issPassLine = 'NEXT PASS: NONE WITHIN 48 H'
   if (!issTleKey) {
@@ -111,7 +65,7 @@ export default function OverheadRadar({ satellites, onSelectSat }: Props) {
 
   // Satellites currently overhead in the Indian radar cone (elevation > -15°)
   const nearSubcontinent = satellites.filter(
-    (s) => s.lat > -10 && s.lat < 40 && s.lng > 60 && s.lng < 100,
+    (s) => s.isOverhead && s.rangeKm <= COVERAGE_KM,
   )
 
   // Polar scope plot: true azimuth from ISTRAC + slant range, eased so that
@@ -218,7 +172,7 @@ export default function OverheadRadar({ satellites, onSelectSat }: Props) {
               title="Track International Space Station"
             >
               <div className="radar-widget__iss-header">
-                <span className="radar-widget__iss-live">◆ ISS (ZARYA) • LIVE STREAM</span>
+                <span className="radar-widget__iss-live">◆ ISS (ZARYA) • ESTIMATE</span>
                 <span className="radar-widget__iss-badge"><HudIcon name="center" /> LOCK ISS</span>
               </div>
               <div className="radar-widget__iss-grid">
@@ -226,7 +180,7 @@ export default function OverheadRadar({ satellites, onSelectSat }: Props) {
                 <div>VEL: {issData.speedKmS.toFixed(2)} km/s</div>
                 <div>LAT: {issData.lat.toFixed(2)}°</div>
                 <div>LNG: {issData.lng.toFixed(2)}°</div>
-                <div>OVER: {region ?? '···'}</div>
+                {region && <div>OVER: {region}</div>}
               </div>
             </button>
           )}

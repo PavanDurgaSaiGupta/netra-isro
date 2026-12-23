@@ -15,12 +15,13 @@ const RANDOM_EVENTS = [
 ]
 
 interface AlertsFeedProps {
+  items?: ReturnType<typeof useSatellites>['alerts']
   maxLines?: number
   showHeader?: boolean
   className?: string
 }
 
-export default function AlertsFeed({ maxLines = 8, showHeader = true, className = '' }: AlertsFeedProps) {
+export default function AlertsFeed({ items, maxLines = 8, showHeader = true, className = '' }: AlertsFeedProps) {
   const { alerts, addAlert } = useSatellites()
   const listRef = useRef<HTMLDivElement>(null)
 
@@ -29,7 +30,7 @@ export default function AlertsFeed({ maxLines = 8, showHeader = true, className 
     const timer = setInterval(() => {
       const msg = RANDOM_EVENTS[Math.floor(Math.random() * RANDOM_EVENTS.length)]
       const isWarn = msg.includes('DEBRIS') || msg.includes('SOLAR')
-      addAlert(msg, isWarn ? 'CONJUNCTION' : 'TLE', isWarn ? 'warning' : 'nominal')
+      addAlert(msg, msg.includes('SOLAR') ? 'WEATHER' : isWarn ? 'CONJUNCTION' : 'TLE', isWarn ? 'warning' : 'nominal')
     }, 9500)
 
     return () => clearInterval(timer)
@@ -49,25 +50,26 @@ export default function AlertsFeed({ maxLines = 8, showHeader = true, className 
     }
   }, [alerts])
 
-  const displayedAlerts = alerts.slice(0, maxLines)
+  const displayedAlerts = (items ?? alerts).slice(0, maxLines)
 
   return (
-    <div className={`alerts-feed ${className}`} aria-label="Real-time mission console alerts feed">
+    <div className={`alerts-feed ${className}`} aria-label="Simulated mission log">
       {showHeader && (
         <div className="alerts-feed__head hud-text">
           <div className="alerts-feed__title-wrap">
             <span className="alerts-feed__live-dot" />
             <span className="alerts-feed__title">MISSION ALERTS & LOGS</span>
           </div>
-          <span className="alerts-feed__stream-code hud__faint">FEED: DSSAM-PUB-LIVE</span>
+          <span className="alerts-feed__stream-code hud__faint">TRAINING DATA</span>
         </div>
       )}
 
       <div className="alerts-feed__list" ref={listRef}>
+        {displayedAlerts.length === 0 && <p>No events in this category yet.</p>}
         {displayedAlerts.map((item, idx) => {
           // Calculate aging opacity: newest = 1, older lines fade down
-          const opacity = Math.max(0.35, 1 - idx * 0.08)
-          const isWarn = item.severity === 'warning'
+          const opacity = Math.max(0.85, 1 - idx * 0.03)
+          const isWarn = item.severity !== 'nominal'
           return (
             <div
               key={item.id}
@@ -83,8 +85,8 @@ export default function AlertsFeed({ maxLines = 8, showHeader = true, className 
       </div>
 
       <div className="alerts-feed__foot hud-text hud__faint">
-        <span>AUTO-APPENDING REAL-TIME DSSAM EVENT LOG</span>
-        <span>BUFFER: {alerts.length} ENTRIES</span>
+        <span>SIMULATED EVENTS</span>
+        <span>{displayedAlerts.length} SHOWN</span>
       </div>
     </div>
   )

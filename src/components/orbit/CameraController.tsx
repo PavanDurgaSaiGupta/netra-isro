@@ -14,6 +14,8 @@ import type { SatelliteItem } from '../../services/satelliteData'
 
 // Scratch vector — the follow loop runs every frame; never allocate inside useFrame
 const _livePos = new THREE.Vector3()
+const _followCamera = new THREE.Vector3()
+const _offset = new THREE.Vector3(0.12, 0.14, 0.12)
 
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -34,7 +36,7 @@ export default function CameraController({
   const isUserDraggingRef = useRef(false)
   const lastTargetIdRef = useRef<string | null>(null)
   const lastRecenterRef = useRef(0)
-  const lastResetRef = useRef(0)
+  const lastResetRef = useRef(resetViewTrigger)
   const activeTweenRef = useRef<gsap.core.Tween | null>(null)
 
   // Kill any in-flight camera tween when the scene unmounts
@@ -75,7 +77,7 @@ export default function CameraController({
       ctrl.removeEventListener('start', handleStart)
       ctrl.removeEventListener('end', handleEnd)
     }
-  }, [controlsRef])
+  }, [controlsRef, camera])
 
   useEffect(() => {
     if (!selectedSat || !controlsRef.current) return
@@ -150,7 +152,7 @@ export default function CameraController({
       activeTweenRef.current = null
     }
     const ctrl = controlsRef.current
-    const targetCam = new THREE.Vector3(0, 0, 8.5)
+    const targetCam = new THREE.Vector3(1.75, 2.95, -7.35)
     const targetPos = new THREE.Vector3(0, 0, 0)
     const animProxy = {
       cx: camera.position.x,
@@ -180,10 +182,15 @@ export default function CameraController({
     })
   }, [resetViewTrigger, camera, controlsRef])
 
-  useFrame(() => {
+  useFrame((_, dt) => {
     if (isFollowingRef.current && selectedSat && controlsRef.current && !isUserDraggingRef.current && !activeTweenRef.current) {
       _livePos.set(...selectedSat.pos3D)
-      controlsRef.current.target.lerp(_livePos, 0.08)
+      // Keep the camera on the same side of Earth as the target during long passes.
+      const blend = 1 - Math.exp(-Math.min(dt, 0.2) * 6)
+      _followCamera.copy(_livePos).normalize().add(_offset).normalize()
+        .multiplyScalar(computeStandoff(_livePos.length())).add(_livePos)
+      camera.position.lerp(_followCamera, blend)
+      controlsRef.current.target.lerp(_livePos, blend)
       controlsRef.current.update()
     }
   })

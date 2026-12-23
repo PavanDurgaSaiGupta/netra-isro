@@ -127,17 +127,17 @@ export default function DebrisAnalysisView() {
 
   const handleExport = () => {
     const csv =
-      'PRIMARY_ASSET,NORAD_ID,CHASER_OBJECT,CHASER_NORAD,MISS_KM,COLLISION_PROBABILITY,TCA_UTC,STATUS\n' +
+      'SOURCE,PRIMARY_ASSET,NORAD_ID,CHASER_OBJECT,CHASER_NORAD,MISS_KM,COLLISION_PROBABILITY,TCA_UTC,STATUS\n' +
       CONJUNCTION_SCREENING_DATA.map(
         (c) =>
-          `"${c.primaryAsset}",${c.noradPrimary},"${c.chaserObject}",${c.noradChaser},${c.missDistanceKm},${c.collisionProbability},"${c.tcaUtc}","${c.status}"`
+          `"NETRA simulation","${c.primaryAsset}",${c.noradPrimary},"${c.chaserObject}",${c.noradChaser},${c.missDistanceKm},${c.collisionProbability},"${c.tcaUtc}","${c.status}"`
       ).join('\n')
 
     const blob = new Blob([csv], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `ISRO_DSSAM_CONJUNCTION_REPORT_${new Date().toISOString().slice(0, 10)}.csv`
+    a.download = `NETRA_SIMULATED_APPROACHES_${new Date().toISOString().slice(0, 10)}.csv`
     a.click()
     URL.revokeObjectURL(url)
 
@@ -151,13 +151,13 @@ export default function DebrisAnalysisView() {
       <div className="debris-view__header">
         <div className="debris-view__title-group">
           <span className="debris-view__kicker hud-text">
-            ISRO DSSAM // BHARAT SPACE SITUATIONAL AWARENESS DIRECTORY
+            TRAINING SIMULATION   /   27–28 AUG 2026
           </span>
           <h1 className="debris-view__title display">
-            ORBITAL DEBRIS CONJUNCTION ASSESSMENT &amp; KESSLER MODELING
+            Orbital debris
           </h1>
           <p className="debris-view__desc">
-            The Directorate of Space Situational Awareness and Management (DSSAM) at ISTRAC Bengaluru performs continuous 24×7 multi-sensor orbital screenings to protect active Indian space assets from fragmentation cascades, upper-stage debris, and orbital collisions.
+            Explore six simulated close approaches. Compare miss distances and collision probabilities to see how a maneuver decision works. All figures here are illustrative.
           </p>
         </div>
 
@@ -200,9 +200,9 @@ export default function DebrisAnalysisView() {
       <section className="debris-screening-section" ref={screeningRef}>
         <div className="debris-screening-section__head">
           <div>
-            <span className="hud-text kicker">REAL-TIME SGP4 HIGH-RISK CONJUNCTIONS</span>
+            <span className="hud-text kicker">EXAMPLE SCENARIOS</span>
             <h2 className="display" style={{ fontSize: '18px', margin: '4px 0 0' }}>
-              ACTIVE CLOSE APPROACH SCREENING MATRIX (NEXT 48 HOURS)
+              Close approaches · 27–28 August 2026
             </h2>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -216,23 +216,23 @@ export default function DebrisAnalysisView() {
               style={{ padding: '6px 14px', fontSize: '9px' }}
               onClick={handleExport}
             >
-              📥 EXPORT CONJUNCTION REPORT (.CSV)
+              <HudIcon name="download" /> Export scenarios (.csv)
             </button>
           </div>
         </div>
 
         <div className="debris-table-wrap">
-          <table className="catalog-table" aria-label="Active close-approach screening matrix for next 48 hours">
-            <caption className="sr-only">Conjunction screening matrix - next 48 hours, sorted by miss distance and collision probability</caption>
+          <table className="catalog-table" aria-label="Simulated close approaches in August 2026">
+            <caption className="sr-only">Example conjunctions for 27 and 28 August 2026</caption>
             <thead>
               <tr className="hud-text">
                 <th>STATUS</th>
                 <th>PRIMARY ASSET</th>
-                <th>CHASER DEBRIS FRAGMENT</th>
-                <th className="catalog-table__num">TOTAL MISS (KM)</th>
-                <th className="catalog-table__num">RADIAL MISS (KM)</th>
-                <th className="catalog-table__num">COLLISION PROB (Pc)</th>
-                <th>TIME OF CLOSEST APPROACH (TCA)</th>
+                <th>DEBRIS</th>
+                <th className="catalog-table__num">MISS (KM)</th>
+                <th className="catalog-table__num">RADIAL (KM)</th>
+                <th className="catalog-table__num">PROBABILITY</th>
+                <th>CLOSEST APPROACH</th>
                 <th style={{ textAlign: 'right' }}>PROTOCOL</th>
               </tr>
             </thead>

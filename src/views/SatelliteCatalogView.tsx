@@ -126,8 +126,8 @@ export default function SatelliteCatalogView() {
     <div className="catalog-view">
       <header className="catalog-view__header">
         <span className="hud-text kicker">FLEET INVENTORY & TELEMETRY</span>
-        <h1 className="display" style={{ fontSize: '20px', margin: '4px 0 12px' }}>
-          SPACE OBJECT CATALOG - LIVE ORBITAL INVENTORY
+        <h1 className="display" style={{ margin: '4px 0 12px' }}>
+          Satellite catalog
         </h1>
       </header>
       {/* Control Strip */}
@@ -137,7 +137,7 @@ export default function SatelliteCatalogView() {
           <input
             type="text"
             className="catalog-view__search-input hud-text"
-            placeholder="FILTER CATALOG BY NAME, NORAD ID, OPERATOR..."
+            placeholder="Name, NORAD ID or operator"
             aria-label="Filter catalog by name, NORAD ID, or operator"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -160,7 +160,7 @@ export default function SatelliteCatalogView() {
 
         {/* Filter Pills */}
         <div className="catalog-view__pills hud-text">
-          {(['ALL', 'ISRO', 'DEBRIS', 'LEO', 'GEO'] as const).map((tag) => (
+          {(['ALL', 'ISRO', 'DEBRIS', 'LEO', 'MEO', 'GEO'] as const).map((tag) => (
             <button
               key={tag}
               className={`catalog-view__pill ${filterRegime === tag ? 'catalog-view__pill--active' : ''}`}
@@ -179,7 +179,7 @@ export default function SatelliteCatalogView() {
         {/* Stats & View Switcher */}
         <div className="catalog-view__stats-wrap hud-text">
           <div className="catalog-view__stats hud__faint">
-            <span>BUFFER: {sortedList.length} OBJECTS</span>
+            <span>{sortedList.length} OBJECTS</span>
           </div>
 
           <div className="catalog-view__mode-toggle">

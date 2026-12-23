@@ -201,9 +201,9 @@ export default function LiveDateline() {
           style={{
             position: 'absolute',
             left: pct(-5 * 60000),
-            top: 'calc(50% + 7px)',
+            top: 'calc(50% + 5px)',
             transform: 'translateX(-50%)',
-            fontSize: 7,
+            fontSize: 9,
             color: 'var(--text-tertiary)',
           }}
         >
@@ -216,7 +216,7 @@ export default function LiveDateline() {
             left: pct(5 * 60000),
             top: 'calc(50% + 7px)',
             transform: 'translateX(-50%)',
-            fontSize: 7,
+            fontSize: 9,
             color: 'var(--text-tertiary)',
           }}
         >
@@ -268,37 +268,15 @@ export default function LiveDateline() {
             left: '50%',
             top: 'calc(50% + 7px)',
             transform: 'translateX(-50%)',
-            fontSize: 7,
+            fontSize: 9,
             fontWeight: 700,
             color: 'var(--accent-cyan)',
           }}
         >
-          NOW
+          SIM
         </span>
       </div>
 
-      {/* Sim-time readout */}
-      <span
-        style={{
-          flex: 'none',
-          display: 'inline-flex',
-          alignItems: 'baseline',
-          gap: 6,
-          fontSize: 10,
-        }}
-      >
-        <span className="hud__faint">SIM</span>
-        <span
-          style={{
-            fontFamily: 'var(--font-mono)',
-            color: 'var(--accent-cyan)',
-            textShadow: '0 0 12px rgba(0, 240, 255, 0.35)',
-          }}
-        >
-          {formatIST(new Date(simTime))}
-        </span>
-        <span className="hud__faint">IST</span>
-      </span>
     </div>
   )
 }

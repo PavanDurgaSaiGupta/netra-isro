@@ -151,13 +151,16 @@ export default function SatelliteMarker({
   isSelected,
   onSelect,
   labelsMode = 'all',
+  showRing,
 }: {
   sat: SatelliteItem
   isSelected: boolean
   onSelect: () => void
+  showRing: boolean
   labelsMode?: 'all' | 'selected'
 }) {
   const pos = sat.pos3D
+  const markerColor = sat.type === 'debris' ? '#ff7845' : '#60ebce'
   const groupRef = useRef<THREE.Group>(null)
   const haloRef = useRef<THREE.Sprite>(null)
   const reticleRef = useRef<THREE.Mesh>(null)
@@ -191,11 +194,11 @@ export default function SatelliteMarker({
   const trailMaterial = useMemo(
     () =>
       new THREE.LineBasicMaterial({
-        color: isSelected ? '#00f0ff' : sat.color,
+        color: isSelected ? '#00f0ff' : markerColor,
         transparent: true,
-        opacity: isSelected ? 0.9 : 0.35,
+        opacity: isSelected ? 0.9 : 0.18,
       }),
-    [isSelected, sat.color],
+    [isSelected, markerColor],
   )
 
   const trailLine = useMemo(() => {
@@ -222,14 +225,12 @@ export default function SatelliteMarker({
     return () => clearMarkerLabel(sat.id)
   }, [sat.id])
 
-  useFrame((_, dt) => {
-    if (reticleRef.current && isSelected) reticleRef.current.rotation.z += dt * 2.2
-  })
 
   // Distance compensation (#6) + occlusion/distance label logic — zero
   // allocations per frame.
   useFrame(({ camera, size }) => {
     _satPos.set(...sat.pos3D)
+    if (reticleRef.current) reticleRef.current.quaternion.copy(camera.quaternion)
     _camToSat.copy(_satPos).sub(camera.position)
     const dist = _camToSat.length()
 
@@ -249,7 +250,7 @@ export default function SatelliteMarker({
     if (haloRef.current) {
       const haloMat = haloRef.current.material as THREE.SpriteMaterial
       const wide = THREE.MathUtils.clamp((dist - 3.4) / 4.6, 0, 1)
-      haloMat.opacity = (0.25 + 0.75 * wide) * (isSelected ? 1 : 0.92)
+      haloMat.opacity = (0.2 + 0.59 * wide) * (isSelected ? 1 : 0.92)
     }
 
     const label = labelRef.current
@@ -297,7 +298,7 @@ export default function SatelliteMarker({
 
   return (
     <group>
-      <primitive object={trailLine} />
+      {showRing && <primitive object={trailLine} />}
       <group ref={groupRef} position={pos}>
         <mesh
           onClick={(e) => {
@@ -313,7 +314,7 @@ export default function SatelliteMarker({
           }}
           onPointerOut={() => {
             setHovered(false)
-            document.body.style.cursor = 'crosshair'
+            document.body.style.cursor = ''
           }}
         >
           <sphereGeometry args={[0.3, 12, 12]} />
@@ -329,10 +330,10 @@ export default function SatelliteMarker({
             The additive halo is tempered with camera distance so it stays a
             crisp square at pass framing instead of ballooning into a smear;
             the normal-blended core sprite (below) restores the solid square. */}
-        <sprite ref={haloRef} scale={isSelected ? 0.26 : hovered ? 0.2 : 0.16}>
+        <sprite ref={haloRef} scale={isSelected ? 0.22 : hovered ? 0.18 : 0.16}>
           <spriteMaterial
             map={glowSquareTexture}
-            color={isSelected ? '#00f0ff' : hovered ? '#ffffff' : sat.color}
+            color={isSelected ? '#00f0ff' : hovered ? '#ffffff' : markerColor}
             transparent
             opacity={isSelected ? 1 : 0.92}
             depthWrite={false}
@@ -341,19 +342,16 @@ export default function SatelliteMarker({
         </sprite>
         {/* #5: over a bright Earth limb the additive halo clips to white — a
             normally-blended core sprite restores the marker's colour. */}
-        {(isSelected || hovered) && (
-          <sprite renderOrder={1} scale={isSelected ? 0.15 : 0.115}>
+        <sprite renderOrder={1} scale={isSelected ? 0.15 : hovered ? 0.115 : 0.095}>
             <spriteMaterial
               map={glowSquareTexture}
-              color={isSelected ? '#00f0ff' : '#ffffff'}
+              color={isSelected ? '#00f0ff' : hovered ? '#ffffff' : markerColor}
               transparent
               opacity={0.95}
               depthWrite={false}
               blending={THREE.NormalBlending}
             />
-          </sprite>
-        )}
-        {isSelected && <pointLight color="#00f0ff" intensity={0.65} distance={1.2} />}
+        </sprite>
         {showLabel && (
           <Html
             position={[0, 0, 0]}
@@ -375,7 +373,7 @@ export default function SatelliteMarker({
             onPointerOut={() => setHovered(false)}
             title={`Click to inspect ${sat.name}`}
           >
-            <span className="sat-zoom-label__dot" style={{ background: sat.color }} />
+            <span className="sat-zoom-label__dot" style={{ background: markerColor }} />
             <span className="sat-zoom-label__name">{sat.name}</span>
           </div>
           </Html>

@@ -11,6 +11,7 @@
     "smoke:dashboard": "node dashboard_smoke.cjs",
     "test:spa": "node test_spa_redirect.cjs",
     "test:responsive": "node test_responsive_preloader.cjs",
+    "test:cockpit": "node tests/e2e/cockpit.cjs",
     "test:flyto": "node tests/e2e/flyto.cjs",
     "test:xroute": "node tests/e2e/xroute.cjs",
     "predeploy": "npm run build",

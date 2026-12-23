@@ -1,5 +1,4 @@
 import { useSatellites } from '../../context/SatelliteContext'
-import OdometerNumber from '../shell/OdometerNumber'
 import { formatIST } from '../../services/satelliteData'
 
 /** Scrub step of the ±1m buttons (±10m buttons use 10× this). */
@@ -38,20 +37,7 @@ export default function TimeControls() {
     <div
       role="group"
       aria-label="Mission time controls"
-      className="hud-text"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: 6,
-        padding: '6px 10px',
-        background: 'rgba(6, 10, 16, 0.9)',
-        border: '1px solid var(--line-hairline-strong)',
-        borderRadius: 'var(--radius-panel)',
-        backdropFilter: 'blur(12px)',
-        boxShadow: '0 8px 30px rgba(0, 0, 0, 0.7)',
-        whiteSpace: 'nowrap',
-      }}
+      className="clock-strip hud-text"
     >
       {/* LIVE badge — green when rate 1 & offset ≈ 0; click snaps the clock back live */}
       <button
@@ -99,7 +85,7 @@ export default function TimeControls() {
       <button
         type="button"
         className="tracking-view__pill"
-        aria-pressed={paused}
+        aria-pressed={paused} aria-label={paused ? "Resume clock" : "Pause clock"}
         onClick={() => setTimeRate(paused ? 1 : 0)}
         title={paused ? 'Resume mission clock (rate 1×)' : 'Freeze mission clock (rate 0)'}
       >
@@ -156,7 +142,7 @@ export default function TimeControls() {
             textShadow: '0 0 12px rgba(0, 240, 255, 0.35)',
           }}
         >
-          <OdometerNumber value={simTime} format={(n) => formatIST(new Date(n))} />
+          {formatIST(new Date(simTime))}
         </span>
         <span className="hud__faint">IST</span>
         {!isLive && (

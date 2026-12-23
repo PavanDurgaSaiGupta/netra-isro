@@ -62,5 +62,46 @@ check(flightDuration(0) === 1.0, 'flight duration floored at 1.0s')
 check(flightDuration(10) === 1.75, 'flight duration capped at 1.75s for long hops')
 check(Math.abs(flightDuration(4) - 1.42) < 1e-9, 'flight duration scales linearly mid-range')
 
+// Regression for mixed provider results. Each 304 must reuse only its own feed.
+const {fetchLiveCelesTrak} = await import('./src/services/satelliteData.ts')
+const {writeCelesTrakCache,DEBRIS_GROUP_URLS} = await import('./src/services/tleCache.ts')
+const storage = new Map()
+const originalFetch = globalThis.fetch
+const originalStorage = Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+try {
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem: key => storage.get(key) ?? null, setItem: (key,value) => storage.set(key,value)
+  }})
+  const snapshot = SEED_CATALOG.map((item,i) => ({
+    ...item, feed:item.type === 'debris' ? DEBRIS_GROUP_URLS[i % 4] : CELESTRAK_TLE_URL
+  }))
+  writeCelesTrakCache(snapshot, Date.now()-3600000,
+    Object.fromEntries([CELESTRAK_TLE_URL,...DEBRIS_GROUP_URLS].map(url=>[url,'fixture'])))
+  const requests = []
+  globalThis.fetch = async url => {
+    requests.push(url)
+    return new Response(null,{status:url===CELESTRAK_TLE_URL?503:304})
+  }
+  const partial = await fetchLiveCelesTrak()
+  check(partial.status==='PARTIAL','a payload outage never reports a fully live catalog')
+  check(partial.items.length===snapshot.length && new Set(partial.items.map(x=>x.noradId)).size===snapshot.length,
+    'mixed responses keep one entry per NORAD ID')
+  requests.length = 0
+  globalThis.fetch = async url => {
+    requests.push(url)
+    return new Response(null,{status:304})
+  }
+  const unchanged = await fetchLiveCelesTrak()
+  check(requests.length===5 && unchanged.items.length===snapshot.length,'an unchanged primary feed still checks every debris group')
+  storage.clear()
+  globalThis.fetch = async url => new Response(url===CELESTRAK_TLE_URL ? null : synthetic, {status:url===CELESTRAK_TLE_URL?503:200})
+  const cold = await fetchLiveCelesTrak()
+  check(cold.items.some(x=>x.noradId===25544) && cold.status==='PARTIAL','cold partial response keeps payloads available')
+} finally {
+  globalThis.fetch = originalFetch
+  if (originalStorage) Object.defineProperty(globalThis,'localStorage',originalStorage)
+  else delete globalThis.localStorage
+}
+
 console.log(failed === 0 ? 'ALL TESTS PASSED' : `SOME TESTS FAILED (${failed})`)
 process.exit(failed === 0 ? 0 : 1)

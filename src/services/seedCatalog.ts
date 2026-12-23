@@ -1,4 +1,6 @@
 export type SeedItem = {
+  feed?: string
+  stale?: boolean
   id: string
   name: string
   noradId: number

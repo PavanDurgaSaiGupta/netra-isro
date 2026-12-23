@@ -23,7 +23,7 @@ const INTRO_FALLBACK_MS = 8000
 
 export default function LandingPageView() {
   // T07: Consume static stats context instead of useSatellites to avoid 1.5s tick re-renders
-  const { total, isroCount, debrisCount, apiStatus } = useSatelliteStats()
+  const { total, isroCount, debrisCount } = useSatelliteStats()
 
   const viewRef = useRef<HTMLDivElement>(null)
   const portalRef = useRef<HTMLDivElement>(null)
@@ -349,28 +349,6 @@ export default function LandingPageView() {
         </div>
         <div className="landing-bg-earth__ring" ref={earthRingRef} />
         <div className="landing-bg-earth__overlay" />
-      </div>
-
-      {/* Floating Tactical Quick Launch Bar */}
-      <div className="landing-view__quick-bar hud-text">
-        <span className="landing-view__quick-status">
-          <span className="landing-view__quick-dot" />
-          EDUCATIONAL CONSOLE • EPHEMERIS: {apiStatus}
-        </span>
-        <div className="landing-view__quick-actions">
-          <Link
-            to="/tracking"
-            className="landing-view__quick-btn landing-view__quick-btn--primary"
-          >
-            ENTER 3D COCKPIT ↗
-          </Link>
-          <Link
-            to="/catalog"
-            className="landing-view__quick-btn"
-          >
-            VIEW SATELLITE CATALOG
-          </Link>
-        </div>
       </div>
 
       {/* Scene 1: Cinematic Hero with Earth Orbit Backdrop & Kinetic Typography */}

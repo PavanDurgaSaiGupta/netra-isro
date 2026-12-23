@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react'
-import { useFrame, useLoader } from '@react-three/fiber'
+import { useEffect, useMemo } from 'react'
+import { useLoader } from '@react-three/fiber'
 import * as THREE from 'three'
 import { TextureLoader } from 'three'
 
@@ -40,11 +40,6 @@ export function Earth({ segments = 64 }: { stage?: number; segments?: number }) 
     }
   }, [day, normal, specular, clouds])
 
-  const cloudRef = useRef<THREE.Mesh>(null)
-  useFrame((_, dt) => {
-    if (cloudRef.current) cloudRef.current.rotation.y += dt * 0.007
-  })
-
   // Atmospheric Fresnel limb scattering shader
   const atmosMat = useMemo(
     () =>
@@ -59,7 +54,7 @@ export function Earth({ segments = 64 }: { stage?: number; segments?: number }) 
           varying vec3 vNormal;
           void main() {
             // View-aligned Fresnel intensity: highest along the silhouette horizon
-            float intensity = pow(0.68 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 2.6);
+            float intensity = pow(max(0.0, 0.75 - dot(vNormal, vec3(0.0, 0.0, 1.0))), 2.6);
             gl_FragColor = vec4(0.05, 0.68, 1.0, 0.8) * max(intensity, 0.0);
           }`,
         side: THREE.BackSide,
@@ -91,7 +86,7 @@ export function Earth({ segments = 64 }: { stage?: number; segments?: number }) 
       </mesh>
 
       {/* Cloud Deck with Additive Blending to preserve ocean clarity */}
-      <mesh ref={cloudRef} scale={1.014}>
+      <mesh scale={1.014}>
         <sphereGeometry args={[R_EARTH, segments, segments]} />
         <meshStandardMaterial
           map={clouds}

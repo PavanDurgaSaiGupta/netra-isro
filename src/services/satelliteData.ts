@@ -6,7 +6,6 @@ import {
   readCelesTrakPayloadAnyAge,
   readEtags,
   writeCelesTrakCache,
-  writeEtag,
   validTLE,
   type CelesTrakResult,
 } from './tleCache.js'
@@ -272,49 +271,45 @@ export async function fetchLiveCelesTrak(): Promise<CelesTrakResult> {
   if (cached) return cached
 
   const etags = readEtags()
-  const anyAge = readCelesTrakPayloadAnyAge()
+  const previous = readCelesTrakPayloadAnyAge()
+  const older = previous?.items ?? SEED_CATALOG
+  const sources = [CELESTRAK_TLE_URL, ...DEBRIS_GROUP_URLS]
+  const byId = new Map<number, SeedItem>()
+  let complete = true
+  let refreshed = false
 
-  try {
-    const primary = await gpFetch(CELESTRAK_TLE_URL, etags[CELESTRAK_TLE_URL] ?? null)
-    if (primary?.status === 304 && anyAge) {
-      // Catalog unchanged upstream — keep the payload, refresh its timestamp.
-      writeCelesTrakCache(anyAge.items, Date.now(), etags)
-      return { items: anyAge.items, status: 'CACHE', fetchedAt: Date.now() }
+  for (const url of sources) {
+    const primary = url === CELESTRAK_TLE_URL
+    const prior = older.filter(item => primary ? item.type !== 'debris' : item.feed === url)
+    const response = await gpFetch(url, prior.length && previous ? etags[url] ?? null : null)
+    const parsed = response?.status === 200
+      ? (primary ? parseCelesTrakTLE(response.text) : parseDebrisGroup(response.text))
+      : []
+    let items = prior
+    if (parsed.length >= (primary ? 5 : 1)) {
+      items = parsed.map(item => ({ ...item, feed: url }))
+      if (response?.etag) etags[url] = response.etag
+      else delete etags[url]
+      refreshed = true
+    } else if (response?.status === 304 && prior.length && previous) {
+      refreshed = true
+    } else {
+      complete = false
+      items = prior.map(item => ({ ...item, stale: true }))
     }
-
-    const liveItems: SeedItem[] = []
-    if (primary?.status === 200) {
-      liveItems.push(...parseCelesTrakTLE(primary.text))
-      if (primary.etag) writeEtag(CELESTRAK_TLE_URL, primary.etag)
-    }
-
-    const liveDebris: SeedItem[] = []
-    for (const url of DEBRIS_GROUP_URLS) {
-      const r = await gpFetch(url, etags[url] ?? null)
-      if (!r) continue
-      if (r.status === 200) {
-        liveDebris.push(...parseDebrisGroup(r.text))
-        if (r.etag) writeEtag(url, r.etag)
-      } else if (r.status === 304 && anyAge) {
-        liveDebris.push(...anyAge.items.filter((it) => it.type === 'debris' && it.id.startsWith('deb-')))
-      }
-    }
-
-    if (liveItems.length >= 5 || liveDebris.length > 0) {
-      const payloadItems = liveItems.length >= 5 ? liveItems : (anyAge?.items.filter((it) => it.type !== 'debris') ?? [])
-      const seedDebris = liveDebris.length > 0 ? [] : SEED_CATALOG.filter((s) => s.type === 'debris')
-      const combined = [...payloadItems, ...liveDebris, ...seedDebris]
-      if (combined.length >= 5) {
-        writeCelesTrakCache(combined, Date.now(), etags)
-        return { items: combined, status: 'ONLINE', fetchedAt: Date.now() }
-      }
-    }
-  } catch {
-    console.info('CelesTrak live fetch failed, using verified authentic TLE seed catalog.')
+    for (const item of items) byId.set(item.noradId, item)
   }
+  if (!refreshed) return previous
+    ? { items: previous.items, status: 'CACHE', fetchedAt: previous.fetchedAt }
+    : { items: SEED_CATALOG, status: 'SEED', fetchedAt: 0 }
 
-  if (anyAge) return { items: anyAge.items, status: 'CACHE', fetchedAt: anyAge.fetchedAt }
-  return { items: SEED_CATALOG, status: 'SEED', fetchedAt: 0 }
+  if (![...byId.values()].some(item => item.type === 'debris')) {
+    for (const item of SEED_CATALOG.filter(item => item.type === 'debris')) byId.set(item.noradId, item)
+  }
+  const items = [...byId.values()]
+  // Publish a cache snapshot and its validators together only after a complete sync.
+  if (complete) writeCelesTrakCache(items, Date.now(), etags)
+  return { items, status: complete ? 'ONLINE' : 'PARTIAL', fetchedAt: Date.now() }
 }
 
 // Fetch live ISS telemetry from wheretheiss.at

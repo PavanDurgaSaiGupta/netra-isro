@@ -100,6 +100,7 @@ export default function AlertsView() {
   })
 
   const handleSimulateAlert = () => {
+    setFilterCat('ALL')
     addAlert(
       'CONJUNCTION EARLY WARNING: RISK ELEVATED FOR RISAT-2B vs IRIDIUM-33 DEBRIS (MISS 0.74 KM)',
       'CONJUNCTION',
@@ -108,12 +109,12 @@ export default function AlertsView() {
   }
 
   const handleExportLogs = () => {
-    const json = JSON.stringify(alerts, null, 2)
+    const json = JSON.stringify({ source: 'NETRA educational simulation', exportedAt: new Date().toISOString(), category: filterCat, alerts: filtered }, null, 2)
     const blob = new Blob([json], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `ISRO_DSSAM_TELEMETRY_LOG_${new Date().toISOString().slice(0, 10)}.json`
+    a.download = `NETRA_SIMULATION_LOG_${new Date().toISOString().slice(0, 10)}.json`
     a.click()
     URL.revokeObjectURL(url)
 
@@ -126,11 +127,11 @@ export default function AlertsView() {
       <div className="alerts-view__header">
         <div>
           <span className="alerts-view__kicker hud-text">
-            ISRO DSSAM // TELEMETRY INCIDENT BUFFER &amp; RADAR LOGS
+            TRAINING SIMULATION
           </span>
-          <h1 className="alerts-view__title display">MISSION OPERATIONS LOG &amp; EARLY WARNING FEED</h1>
+          <h1 className="alerts-view__title display">Mission alerts</h1>
           <p className="alerts-view__desc">
-            Official chronological log of automated conjunction screenings, TLE updates, sensor acquisition sweeps, solar flux drag notices, and ground station antenna vectors.
+            Practice reading orbital alerts with simulated events. Start a drill to add an example or export the exercise log.
           </p>
         </div>
 
@@ -178,21 +179,21 @@ export default function AlertsView() {
       {/* Embedded Live Feed and Detailed Log Table */}
       <div className="alerts-view__grid">
         <div className="alerts-view__main-panel" role="log" aria-live="polite" ref={mainPanelRef}>
-          <AlertsFeed maxLines={24} showHeader={false} />
+          <AlertsFeed items={filtered} maxLines={24} showHeader={false} />
         </div>
 
         <div className="alerts-view__side-stats hud-text">
           <div className="alerts-view__stat-card">
             <span className="hud__faint">STREAM STATUS</span>
-            <span style={{ color: 'var(--status-active)', fontWeight: 700 }}>24×7 ACTIVE TELEMETRY</span>
+            <span style={{ color: 'var(--status-active)', fontWeight: 700 }}>SIMULATED TELEMETRY</span>
           </div>
           <div className="alerts-view__stat-card">
             <span className="hud__faint">SENSOR SITES</span>
             <span>BENGALURU • SRIHARIKOTA • MOUNT ABU • BYALALU</span>
           </div>
           <div className="alerts-view__stat-card">
-            <span className="hud__faint">SPACE SECURITY LEVEL</span>
-            <span style={{ color: 'var(--accent-cyan)', fontWeight: 700 }}>DEFENSE READY // LEVEL 2</span>
+            <span className="hud__faint">EXERCISE MODE</span>
+            <span style={{ color: 'var(--accent-cyan)', fontWeight: 700 }}>TRAINING ONLY</span>
           </div>
           <div className="alerts-view__stat-card">
             <span className="hud__faint">COLLISION ESCALATION</span>

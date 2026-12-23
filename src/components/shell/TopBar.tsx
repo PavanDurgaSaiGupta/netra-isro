@@ -39,9 +39,6 @@ function formatClockDigits(n: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)}`
 }
 
-function formatCycleDigits(n: number): string {
-  return String(Math.max(0, Math.round(n))).padStart(4, '0')
-}
 
 interface TopBarProps {
   mobileMenuOpen?: boolean
@@ -50,21 +47,17 @@ interface TopBarProps {
 
 export default function TopBar({ mobileMenuOpen = false, onToggleMobileMenu }: TopBarProps) {
   const location = useLocation()
-  const { total, apiStatus } = useSatelliteStats()
+  const { total, apiStatus, dataSource } = useSatelliteStats()
   const [clockValue, setClockValue] = useState(() => istClockValue(new Date()))
-  const [cycle, setCycle] = useState(2486)
+  const date = new Date().toLocaleDateString('en-GB', {timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'})
 
   useEffect(() => {
     const timer = setInterval(() => setClockValue(istClockValue(new Date())), 1000)
     return () => clearInterval(timer)
   }, [])
 
-  useEffect(() => {
-    const timer = setInterval(() => setCycle((c) => c + 1), 90000)
-    return () => clearInterval(timer)
-  }, [])
 
-  const overviewActive = location.pathname === '/overview'
+  const overviewActive = location.pathname === '/' || location.pathname === '/overview'
   const trackingActive = location.pathname === '/tracking'
 
   return (
@@ -106,7 +99,7 @@ export default function TopBar({ mobileMenuOpen = false, onToggleMobileMenu }: T
         <span className="app-topbar__wordmark">NETRA</span>
         <span className="app-topbar__uplink hud-text" data-status={apiStatus}>
           <span className="app-topbar__status-dot" aria-hidden="true" />
-          <span className="app-topbar__uplink-label">UPLINK {apiStatus}</span>
+          <span className="app-topbar__uplink-label">{apiStatus === 'SYNCING' ? 'Syncing orbits' : apiStatus === 'PARTIAL' ? 'Mixed sources' : dataSource === 'seed' ? 'Demo elements' : dataSource === 'cached' ? 'Cached elements' : 'CelesTrak'}</span>
         </span>
       </div>
 
@@ -120,12 +113,7 @@ export default function TopBar({ mobileMenuOpen = false, onToggleMobileMenu }: T
           /
         </span>
         <div className="app-topbar__cycle topbar__cycle">
-          <span className="hud__faint">CYCLE</span>
-          <OdometerNumber
-            value={cycle}
-            format={formatCycleDigits}
-            className="app-topbar__cycle-value"
-          />
+          <span className="hud__faint">{date}</span>
         </div>
       </div>
 
@@ -165,7 +153,7 @@ export default function TopBar({ mobileMenuOpen = false, onToggleMobileMenu }: T
 
         {/* Defense classification */}
         <div className="app-topbar__security-badge">
-          SEC: <span style={{ color: 'var(--status-active)' }}>NOMINAL</span>
+          EDUCATIONAL VIEWER
         </div>
       </div>
     </header>

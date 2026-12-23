@@ -2,8 +2,8 @@
 // No import from satelliteData.ts to avoid circular dependency.
 
 export const CELESTRAK_TLE_URL = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle'
-export const CACHE_KEY = 'netra_celestrak_cache_v3'
-export const CACHE_TIME_KEY = 'netra_celestrak_time_v3'
+export const CACHE_KEY = 'netra_celestrak_cache_v4'
+export const CACHE_TIME_KEY = 'netra_celestrak_time_v4'
 export const CACHE_TTL_MS = 15 * 60 * 1000
 
 // Live debris clouds — the seed catalog's frozen debris half is replaced by these
@@ -11,7 +11,7 @@ export const CACHE_TTL_MS = 15 * 60 * 1000
 export const DEBRIS_GROUP_URLS = ['cosmos-2251-debris', 'fengyun-1c-debris', 'cosmos-1408-debris', 'iridium-33-debris'].map(
   (group) => `https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=tle`,
 )
-const ETAG_KEY = 'netra_celestrak_etags_v1'
+const ETAG_KEY = 'netra_celestrak_etags_v4'
 
 export function readEtags(): Record<string, string> {
   try {
@@ -39,7 +39,7 @@ export type { SeedItem } from './seedCatalog.js'
 
 export interface CelesTrakResult {
   items: SeedItem[]
-  status: 'ONLINE' | 'CACHE' | 'SEED'
+  status: 'ONLINE' | 'PARTIAL' | 'CACHE' | 'SEED'
   fetchedAt: number
 }
 
@@ -117,6 +117,7 @@ export function writeCelesTrakCache(items: SeedItem[], fetchedAt: number, etags?
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(payload))
     localStorage.setItem(CACHE_TIME_KEY, String(fetchedAt))
+    if (etags) localStorage.setItem(ETAG_KEY, JSON.stringify(etags))
   } catch {
     // storage may be full or blocked — seed fallback will be used
   }
@@ -129,7 +130,8 @@ export function readCelesTrakPayloadAnyAge(): CelesTrakCachePayload | null {
     const raw = localStorage.getItem(CACHE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as CelesTrakCachePayload
-    if (!parsed || !Array.isArray(parsed.items) || parsed.items.length === 0) return null
+    if (!parsed || parsed.endpoint !== 'multi' || !Array.isArray(parsed.items) || !parsed.items.length ||
+      !parsed.items.every(item => item && typeof item.operator === 'string' && typeof item.name === 'string' && validTLE(item.tle1, item.tle2, item.noradId))) return null
     return parsed
   } catch {
     return null

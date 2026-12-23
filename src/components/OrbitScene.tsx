@@ -1,16 +1,13 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { Canvas } from '@react-three/fiber'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
+import { Canvas, useFrame } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import * as THREE from 'three'
 import * as satellite from 'satellite.js'
 import { useSatellites } from '../context/SatelliteContext'
 import { geodeticToVector3 } from '../services/satelliteData'
-import { fetchIssTrack, type IssTrackPoint } from '../services/issTrack'
 import {
   CONSTELLATION_GROUPS,
-  CONSTELLATION_LABELS,
-  fetchConstellations,
   type ConstellationGroup,
   type ConstellationSat,
 } from '../services/constellations'
@@ -56,66 +53,42 @@ function Starfield3D({ count }: { count: number }) {
   )
 }
 
-function OrbitPlanes() {
-  const planes: Array<[number, [number, number, number]]> = [
-    [2.35, [0.35, 0.12, 0.2]],
-    [3.4, [1.25, 0.3, -0.4]],
-    [4.9, [0.06, 0.05, 0]],
-  ]
-  return (
-    <>
-      {planes.map(([r, rot], i) => (
-        <mesh key={i} rotation={rot}>
-          <torusGeometry args={[r, 0.0028, 8, 128]} />
-          <meshBasicMaterial color="#ffffff" transparent opacity={0.12} />
-        </mesh>
-      ))}
-    </>
-  )
+// A frame after the textured Earth mounts, the scene is ready to interact with.
+function FirstFrame({ onReady }: { onReady: (ready: boolean) => void }) {
+  const frames = useRef(0)
+  useFrame(() => {
+    if (frames.current === 1) onReady(true)
+    frames.current++
+  })
+  return null
 }
 
-// ISS ground-track trail — real WhereTheISS.at positions, ±36 minutes, one request/minute.
-function IssTrackTrail() {
-  const [track, setTrack] = useState<IssTrackPoint[]>([])
-  useEffect(() => {
-    let alive = true
-    const load = () => {
-      fetchIssTrack()
-        .then((pts) => {
-          if (alive && pts.length > 0) setTrack(pts)
-        })
-        .catch(() => {})
-    }
-    load()
-    const id = setInterval(load, 60_000)
-    return () => {
-      alive = false
-      clearInterval(id)
-    }
-  }, [])
+// Earth-fixed track sampled across one period, refreshed on mission minutes.
+function TargetPath({ tle1, tle2, period }: {tle1: string; tle2: string; period: number}) {
+  const {simTime} = useSatellites()
+  const minute = Math.floor(simTime / 60000)
   const line = useMemo(() => {
-    const geo = new THREE.BufferGeometry().setFromPoints(
-      track.map((p) => new THREE.Vector3(...geodeticToVector3(p.lat, p.lng, p.altKm))),
-    )
-    const mat = new THREE.LineBasicMaterial({ color: '#00f0ff', transparent: true, opacity: 0.35 })
-    return new THREE.Line(geo, mat)
-  }, [track])
-  useEffect(
-    () => () => {
-      line.geometry.dispose()
-      ;(line.material as THREE.Material).dispose()
-    },
-    [line],
-  )
-  if (track.length === 0) return null
-  return <primitive object={line} />
+    const rec = satellite.twoline2satrec(tle1,tle2)
+    const points: THREE.Vector3[] = []
+    const colors: number[] = []
+    for (let i = -96; i <= 96; i++) {
+      const date = new Date((minute + period * i / 192) * 60000)
+      const pv = satellite.propagate(rec, date)
+      if (!pv?.position || typeof pv.position === 'boolean') continue
+      const gd = satellite.eciToGeodetic(pv.position, satellite.gstime(date))
+      const v = geodeticToVector3(satellite.degreesLat(gd.latitude), satellite.degreesLong(gd.longitude), gd.height)
+      if (!v.every(Number.isFinite)) continue
+      points.push(new THREE.Vector3(...v))
+      const strength = 1 - .94*Math.abs(i)/96
+      colors.push(.05*strength, strength*.9, strength)
+    }
+    const geometry = new THREE.BufferGeometry().setFromPoints(points)
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,3))
+    return new THREE.Line(geometry, new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.92}))
+  }, [tle1,tle2,period,minute])
+  useEffect(()=>()=>{line.geometry.dispose(); line.material.dispose()},[line])
+  return <primitive object={line}/>
 }
-
-// ---- Constellation lens (item 5) -------------------------------------------
-// Operator constellations as a dimmed context layer: NavIC/IRNSS, GPS, Galileo,
-// BeiDou. Points propagate from their own satrecs on a local 1.5 s interval —
-// deliberately not through SatelliteContext: lens satellites are never catalog
-// entries and never selectable.
 
 const CONSTELLATION_COLORS: Record<ConstellationGroup, string> = {
   irnss: '#ff6b1a', // orange — ISRO command color (v2 identity)
@@ -124,14 +97,10 @@ const CONSTELLATION_COLORS: Record<ConstellationGroup, string> = {
   beidou: '#ff5fa2', // magenta
 }
 
-function rgba(hex: string, alpha: number): string {
-  const n = Number.parseInt(hex.slice(1), 16)
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
-}
-
 // One instanced mesh per active group; positions are written straight to the
 // instance matrices on the 1.5 s tick — zero React state per update.
 function ConstellationGroupPoints({ group, sats }: { group: ConstellationGroup; sats: ConstellationSat[] }) {
+  const {simTime} = useSatellites()
   const meshRef = useRef<THREE.InstancedMesh>(null)
 
   const geometry = useMemo(() => new THREE.SphereGeometry(0.008, 8, 6), [])
@@ -172,7 +141,7 @@ function ConstellationGroupPoints({ group, sats }: { group: ConstellationGroup; 
     const hidden = new THREE.Matrix4().makeScale(0, 0, 0)
     const placed = new THREE.Matrix4()
     const update = () => {
-      const now = new Date()
+      const now = new Date(simTime)
       let i = 0
       for (const sat of sats) {
         const rec = satrecs.get(sat.noradId)
@@ -204,9 +173,7 @@ function ConstellationGroupPoints({ group, sats }: { group: ConstellationGroup; 
       mesh.instanceMatrix.needsUpdate = true
     }
     update()
-    const id = setInterval(update, 1500)
-    return () => clearInterval(id)
-  }, [sats, satrecs])
+  }, [sats, satrecs, simTime])
 
   if (sats.length === 0) return null
   return (
@@ -238,121 +205,25 @@ function ConstellationPoints({
   )
 }
 
-const LENS_STYLE: CSSProperties = {
-  position: 'absolute',
-  top: 12,
-  right: 12,
-  zIndex: 30,
-  display: 'flex',
-  flexWrap: 'wrap',
-  justifyContent: 'flex-end',
-  gap: 6,
-  maxWidth: 'calc(100% - 24px)',
-}
-
-const PILL_BASE: CSSProperties = {
-  minHeight: 24, // WCAG 2.5.8 AA hit area (border-box is global)
-  padding: '3px 10px',
-  display: 'inline-flex',
-  alignItems: 'center',
-  borderRadius: 3,
-  border: '1px solid rgba(255, 255, 255, 0.16)',
-  background: 'rgba(5, 7, 10, 0.72)',
-  color: '#9ca3af',
-  cursor: 'pointer',
-}
-
-// Keyboard-accessible by construction: native buttons (Enter/Space free), visible
-// text as accessible name, aria-pressed as the toggle state. Focus ring comes from
-// the global :focus-visible rule. Inline styles guarantee layout/contrast even
-// before any stylesheet lands; classes remain as CSS hooks.
-function ConstellationLens({
-  activeGroups,
-  onToggle,
-}: {
+interface SceneProps {
+  trails: boolean
+  labels: boolean
+  rotate: boolean
+  groups: Record<ConstellationGroup, ConstellationSat[]> | null
   activeGroups: ReadonlySet<ConstellationGroup>
-  onToggle: (group: ConstellationGroup) => void
-}) {
-  return (
-    <div className="constellation-lens" role="group" aria-label="Constellation lens" style={LENS_STYLE}>
-      {CONSTELLATION_GROUPS.map((group) => {
-        const active = activeGroups.has(group)
-        const accent = CONSTELLATION_COLORS[group]
-        return (
-          <button
-            key={group}
-            type="button"
-            className="constellation-lens__pill hud-text"
-            aria-pressed={active}
-            onClick={() => onToggle(group)}
-            style={
-              active
-                ? { ...PILL_BASE, borderColor: rgba(accent, 0.55), color: accent, background: rgba(accent, 0.14) }
-                : PILL_BASE
-            }
-          >
-            {CONSTELLATION_LABELS[group]}
-          </button>
-        )
-      })}
-    </div>
-  )
+  onSelect: (sat: import('../services/satelliteData').SatelliteItem) => void
+  onReady: (value: boolean) => void
+  onUnavailable: (value: boolean) => void
 }
 
-export default function OrbitScene() {
+export default function OrbitScene({trails,labels,rotate,groups,activeGroups,onSelect,onReady,onUnavailable}: SceneProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null)
-  const { filteredSatellites, selectedSat, setSelectedSat, triggerRecenter, recenterTrigger, resetViewTrigger } =
-    useSatellites()
+  const { filteredSatellites, selectedSat, recenterTrigger, resetViewTrigger, timeRate } = useSatellites()
   const { profile } = useAdaptiveRendering()
-  const prefersReduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const [autoRotate, setAutoRotate] = useState(() => !prefersReduced)
-  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useEffect(() => {
-    return () => {
-      if (idleTimerRef.current) clearTimeout(idleTimerRef.current)
-    }
-  }, [])
-
-  const handleControlsStart = () => {
-    setAutoRotate(false)
-    if (idleTimerRef.current) clearTimeout(idleTimerRef.current)
-  }
-  const handleControlsEnd = () => {
-    if (idleTimerRef.current) clearTimeout(idleTimerRef.current)
-    idleTimerRef.current = setTimeout(() => {
-      if (!selectedSat) setAutoRotate(true)
-    }, 6000)
-  }
-
-  // Constellation lens — data + which groups are toggled on (lens-only state,
-  // never SatelliteContext). One fetch on mount; the service caches for 24 h.
-  const [constellations, setConstellations] = useState<Record<ConstellationGroup, ConstellationSat[]> | null>(null)
-  const [activeGroups, setActiveGroups] = useState<ReadonlySet<ConstellationGroup>>(() => new Set())
-
-  useEffect(() => {
-    let alive = true
-    fetchConstellations()
-      .then((groups) => {
-        if (alive) setConstellations(groups)
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  const toggleConstellation = useCallback((group: ConstellationGroup) => {
-    setActiveGroups((prev) => {
-      const next = new Set(prev)
-      if (next.has(group)) next.delete(group)
-      else next.add(group)
-      return next
-    })
-  }, [])
-
   const hasWebGL = useMemo(() => isWebGLAvailable(), [])
-
+  useEffect(()=>{ onUnavailable(!hasWebGL) },[hasWebGL,onUnavailable])
+  const markers = selectedSat && !filteredSatellites.some(s=>s.id===selectedSat.id)
+    ? [...filteredSatellites,selectedSat] : filteredSatellites
   if (!hasWebGL) {
     return (
       <div className="orbit-canvas-container" role="region" aria-label="2D telemetry mode">
@@ -385,11 +256,14 @@ export default function OrbitScene() {
               marginBottom: 8,
             }}
           >
-            ISRO // 2D TELEMETRY MODE ACTIVE
+            NETRA  /  POSITION LIST
           </div>
           <p style={{ maxWidth: 400, fontSize: 13, color: '#8b94a3', lineHeight: 1.5 }}>
-            3D WebGL acceleration is unavailable on this device. Live orbital telemetry, radar sweeps, and satellite tracking feeds remain fully available.
+            WebGL 2 is unavailable. Choose an object to inspect its estimated position.
           </p>
+          <div className="fallback-list">
+            {markers.map(s => <button key={s.id} onClick={()=>onSelect(s)}>{s.name} · {s.lat.toFixed(1)}°, {s.lng.toFixed(1)}°</button>)}
+          </div>
         </div>
       </div>
     )
@@ -405,35 +279,33 @@ export default function OrbitScene() {
         aria-label="Interactive 3D globe showing Bharat's satellites and debris in orbit — use mouse to rotate, scroll to zoom, click a satellite to inspect"
         shadows={profile.shadows}
         dpr={profile.dpr}
-        camera={{ position: [0, 0, 8.5], fov: 45 }}
+        camera={{ position: [1.75, 2.95, -7.35], fov: 45 }}
         gl={{ antialias: true, alpha: true }}
       >
-        <ambientLight color="#0c192c" intensity={0.4} />
+        <ambientLight color="#aecbff" intensity={0.53} />
         <directionalLight
-          position={[7, 3.2, 5]}
-          intensity={1.4}
+          position={[6, 4, -4]}
+          intensity={2.05}
           color="#fffdf8"
           castShadow={profile.shadows}
           shadow-mapSize={[profile.shadowMapSize, profile.shadowMapSize]}
         />
-        <pointLight position={[-7, -3, -5]} intensity={0.25} color="#005577" />
+        <pointLight position={[-7, -3, 5]} intensity={3} color="#005577" />
         <Suspense fallback={<EarthFallback />}>
           <Earth segments={profile.sphereSegments} />
           <GroundStationBeam />
-          <IssTrackTrail />
+          <FirstFrame onReady={onReady} />
           <Starfield3D count={profile.starCount} />
-          <OrbitPlanes />
-          {constellations && <ConstellationPoints activeGroups={activeGroups} groups={constellations} />}
-          {filteredSatellites.map((sat) => (
+          {selectedSat && <TargetPath tle1={selectedSat.tle1} tle2={selectedSat.tle2} period={selectedSat.periodMin}/>}
+          {groups && <ConstellationPoints activeGroups={activeGroups} groups={groups} />}
+          {markers.map((sat) => (
             <SatelliteMarker
               key={sat.id}
               sat={sat}
               isSelected={selectedSat?.id === sat.id}
-              onSelect={() => {
-                if (selectedSat?.id === sat.id) triggerRecenter()
-                else setSelectedSat(sat)
-              }}
-              labelsMode={profile.tier === 'LOW' ? 'selected' : 'all'}
+              onSelect={()=>onSelect(sat)}
+              showRing={trails && !selectedSat && (sat.type !== 'debris' || markers.length < 32)}
+              labelsMode={labels ? 'all' : 'selected'}
             />
           ))}
           {/* #2: resolves label chip collisions after all markers ran their frame */}
@@ -448,18 +320,15 @@ export default function OrbitScene() {
           zoomSpeed={0.85}
           enablePan
           panSpeed={0.45}
-          autoRotate={autoRotate && !selectedSat}
+          autoRotate={rotate && !selectedSat && timeRate !== 0}
           autoRotateSpeed={0.35}
           enableDamping
           dampingFactor={0.06}
           minPolarAngle={Math.PI * 0.12}
           maxPolarAngle={Math.PI * 0.88}
-          onStart={handleControlsStart}
-          onEnd={handleControlsEnd}
         />
         <CameraController controlsRef={controlsRef} selectedSat={selectedSat} recenterTrigger={recenterTrigger} resetViewTrigger={resetViewTrigger} />
       </Canvas>
-      <ConstellationLens activeGroups={activeGroups} onToggle={toggleConstellation} />
       <span className="sr-only">3D orbital surveillance cockpit — {filteredSatellites.length} objects rendered. Select a satellite from the list or click in the 3D view.</span>
     </div>
   )

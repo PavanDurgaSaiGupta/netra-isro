@@ -7,9 +7,6 @@ import { gsap, ScrollTrigger, useGSAP, EASE, DUR, prefersReducedMotion } from '.
 import { SatelliteProvider } from './context/SatelliteContext'
 import Sidebar from './components/shell/Sidebar'
 import TopBar from './components/shell/TopBar'
-import SSATicker from './components/shell/SSATicker'
-import TacticalCursor from './components/TacticalCursor'
-import MissionPreloader from './components/shell/MissionPreloader'
 import MobileBottomNav from './components/shell/MobileBottomNav'
 import DataSkeleton from './components/shell/DataSkeleton'
 import ViewBoundary from './components/shell/ViewBoundary'
@@ -194,14 +191,12 @@ function AppShell() {
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
-      <TacticalCursor />
       <Sidebar mobileOpen={mobileMenuOpen} onCloseMobile={() => setMobileMenuOpen(false)} />
       <div className="app-shell__main">
         <TopBar
           mobileMenuOpen={mobileMenuOpen}
           onToggleMobileMenu={() => setMobileMenuOpen((o) => !o)}
         />
-        <SSATicker />
         <main
           className={`app-shell__viewport${isImmersiveRoute ? ' app-shell__viewport--immersive' : ''}`}
           id="main-content"
@@ -247,8 +242,6 @@ export default function App() {
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <SatelliteProvider>
-        {/* Full-screen Go/No-Go boot poll */}
-        <MissionPreloader />
         <AppShell />
       </SatelliteProvider>
     </BrowserRouter>

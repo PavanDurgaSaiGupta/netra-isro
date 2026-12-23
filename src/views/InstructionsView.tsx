@@ -47,15 +47,13 @@ export default function InstructionsView() {
             <h2 className="guide-card__title">From load to liftoff</h2>
             <Steps
               items={[
-                <>On first load NETRA runs a diagnostic boot — planetary textures, SGP4 orbital math, and WebGL rendering are verified in sequence.</>,
-                <>A confirmation HUD reports each subsystem as it comes online; rows flip to <strong>ONLINE</strong> one by one.</>,
-                <>When every row is ONLINE the cockpit engages by itself after a short countdown, or press <strong>CONFIRM &amp; ENTER 3D COCKPIT</strong> to go immediately.</>,
-                <>Closed it early? The <strong>3D COCKPIT</strong> tab re-opens the view at any time.</>,
+                <>Select <strong>3D Cockpit</strong> to open the globe above India.</>,
+                <>The top bar identifies the orbital data source. Demo elements give approximate training positions when external feeds are unavailable.</>,
+                <>Open Layers to show names, orbit rings or navigation constellations.</>,
               ]}
             />
             <p className="guide-note">
-              On slower connections the boot waits for the 3D engine to finish downloading —
-              the countdown starts only once every subsystem reports in.
+              On devices without WebGL 2, use the object list to view coordinates and inspect telemetry.
             </p>
           </section>
 
@@ -106,7 +104,7 @@ export default function InstructionsView() {
             <h2 className="guide-card__title">Bend time without losing truth</h2>
             <Steps
               items={[
-                <>Orbits propagate from real ephemeris data — the clock chip shows the current simulation time.</>,
+                <>Orbits propagate from the available elements — the clock chip shows the current simulation time.</>,
                 <>Scrub the clock backward or forward in steps of 1 minute or 10 minutes to rewind or preview a pass.</>,
                 <>Accelerate time to <strong>1×</strong>, <strong>10×</strong>, or <strong>60×</strong> real time to watch whole orbits unfold in seconds.</>,
                 <>The <strong>LIVE</strong> control snaps the clock back to real time; the badge reads LIVE whenever you are within 2.5 seconds of now.</>,
@@ -120,10 +118,10 @@ export default function InstructionsView() {
             <h2 className="guide-card__title">The mobile HUD</h2>
             <Steps
               items={[
-                <>Phones get a floating chip tray at the top: <strong>SEARCH</strong> · <strong>TELEMETRY</strong> · <strong>RADAR</strong> · <strong>STATUS</strong>. Tap a chip to slide its panel in.</>,
+                <>Search by name or number. Open Layers, Radar or Telemetry from the toolbar.</>,
                 <>One panel opens at a time; tap the backdrop or the panel close control to dismiss it.</>,
                 <>Navigate the whole site from the bottom bar: BRIEFING, 3D COCKPIT, CATALOG, DEBRIS, ALERTS, and this GUIDE.</>,
-                <>For smooth frames on small screens, marker labels appear only for the selected satellite — tap a marker to reveal its name.</>,
+                <>Tap Details below the timeline to expand the selected spacecraft. Tap again to return to the globe.</>,
               ]}
             />
           </section>
@@ -148,7 +146,7 @@ export default function InstructionsView() {
               <tbody>
                 <tr>
                   <td>HIGH</td>
-                  <td>Full effects — atmosphere, city lights, and a label on every satellite.</td>
+                  <td>Detailed Earth mesh and dense star field.</td>
                   <td>Desktop GPUs, modern laptops</td>
                 </tr>
                 <tr>
@@ -158,7 +156,7 @@ export default function InstructionsView() {
                 </tr>
                 <tr>
                   <td>LOW</td>
-                  <td>Minimal effects; labels appear for the selected or hovered satellite only.</td>
+                  <td>Simpler geometry and fewer stars.</td>
                   <td>Phones, low-end hardware</td>
                 </tr>
               </tbody>
@@ -175,9 +173,9 @@ export default function InstructionsView() {
             <h2 className="guide-card__title">Where the numbers come from</h2>
             <Steps
               items={[
-                <>Two-line elements refresh live from CelesTrak and the SatNOGS database, then propagate with the SGP4 model — the same mathematics flight-dynamics teams use.</>,
+                <>CelesTrak supplies orbital elements for the SGP4 model. SatNOGS provides radio transmitter information.</>,
                 <>If a feed is unreachable or rate-limited, NETRA falls back to a bundled demo catalog so the sky is never empty.</>,
-                <>Expect 90+ objects when the full catalog loads; the exact count depends on the feed and your active filters.</>,
+                <>The object count depends on the available feeds and your active filters.</>,
               ]}
             />
           </section>
@@ -189,7 +187,7 @@ export default function InstructionsView() {
             <Steps
               items={[
                 <><strong>Empty canvas instead of the globe.</strong> Your browser could not provide WebGL; NETRA shows a 2D telemetry notice and keeps the data panels alive. Try another browser or enable hardware acceleration.</>,
-                <><strong>Satellites without name labels.</strong> On the LOW tier, labels follow selection only — click or tap a marker to reveal it.</>,
+                <><strong>Satellites without name labels.</strong> Tap a marker or enable Object names in Layers.</>,
                 <><strong>403 warnings in the browser console.</strong> The public TLE feeds are rate-limited; the demo fallback covers the gap automatically.</>,
                 <><strong>Frames turn choppy over time.</strong> The tier system has already trimmed effects — closing other GPU-heavy tabs helps on low-end machines.</>,
               ]}

@@ -74,7 +74,7 @@ export default function Hero({ orbitalTilt = 23.4 }: HeroProps) {
         </h1>
 
         <p className="hero__sub">
-          Project NETRA (Network for space object Tracking and Analysis) continuously tracks space debris and active orbital payloads across Low Earth, Medium Earth, and Geostationary orbits — protecting India's space assets 24×7.
+          Explore Indian satellites and orbital debris on an interactive Earth. Follow a spacecraft, rewind its path and see when it passes over Bengaluru.
         </p>
 
         <div className="hero__cta-row">
@@ -82,13 +82,13 @@ export default function Hero({ orbitalTilt = 23.4 }: HeroProps) {
             to="/tracking"
             className="btn-primary"
           >
-            ENTER 3D COCKPIT ↗
+            EXPLORE IN 3D ↗
           </Link>
           <Link
             to="/catalog"
             className="u-link hud-text"
           >
-            VIEW SATELLITE CATALOG →
+            BROWSE CATALOG →
           </Link>
         </div>
       </div>

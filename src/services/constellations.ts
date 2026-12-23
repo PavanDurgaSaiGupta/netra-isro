@@ -140,7 +140,10 @@ export async function fetchConstellations(): Promise<Record<ConstellationGroup, 
   }
 
   const stale = readConstellationsCache(Number.POSITIVE_INFINITY)
-  if (stale) return stale.groups
-
-  return emptyGroups()
+  const available = emptyGroups()
+  CONSTELLATION_GROUPS.forEach((group, i) => {
+    const rows = settled[i]
+    available[group] = rows?.length ? rows : (stale?.groups[group] ?? [])
+  })
+  return available
 }

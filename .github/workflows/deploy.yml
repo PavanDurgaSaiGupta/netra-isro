@@ -15,7 +15,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A branch-published site is released with npm run deploy. Only request
+  # the protected Pages environment if this repo uses Actions publishing.
+  publishing-source:
+    runs-on: ubuntu-latest
+    permissions:
+      pages: read
+    outputs:
+      mode: ${{ steps.pages.outputs.mode }}
+    steps:
+      - id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mode=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type)
+          echo "Pages publishing source is $mode"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
   deploy:
+    needs: publishing-source
+    if: needs.publishing-source.outputs.mode == 'workflow'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

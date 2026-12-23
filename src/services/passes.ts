@@ -72,6 +72,7 @@ function getSatrec(tle1: string, tle2: string): ReturnType<typeof satellite.twol
 
 // Session-level pass cache, keyed per noradId (contract).
 interface PassCacheEntry {
+  elements: string
   computedAt: number
   hoursAhead: number
   passes: PassPrediction[]
@@ -152,18 +153,20 @@ export function predictPasses(
   base: PassTarget,
   hoursAhead: number = DEFAULT_HOURS_AHEAD,
   observer: GeodeticLocation = BENGALURU_OBSERVER,
+  now = Date.now(),
 ): PassPrediction[] {
   if (!base || !Number.isFinite(base.noradId) || !validTLE(base.tle1, base.tle2, base.noradId)) return []
   const satrec = getSatrec(base.tle1, base.tle2)
   if (!satrec || satrec.error) return []
 
-  const now = Date.now()
+  const elements = base.tle1 + base.tle2
   const windowEnd = now + Math.max(hoursAhead, 0) * 3_600_000
 
   if (observer === BENGALURU_OBSERVER) {
     const cached = passCache.get(base.noradId)
     if (
       cached &&
+      cached.elements === elements && now >= cached.computedAt &&
       cached.hoursAhead === hoursAhead &&
       now - cached.computedAt < CACHE_TTL_MS &&
       cached.passes.some((p) => p.losMs > now)
@@ -234,7 +237,7 @@ export function predictPasses(
   }
 
   if (observer === BENGALURU_OBSERVER) {
-    passCache.set(base.noradId, { computedAt: now, hoursAhead, passes })
+    passCache.set(base.noradId, { elements, computedAt: now, hoursAhead, passes })
   }
   return passes
 }
