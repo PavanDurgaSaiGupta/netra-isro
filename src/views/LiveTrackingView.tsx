@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, useEffect, useRef, useMemo } from 'react'
 import { useSatellites } from '../context/SatelliteContext'
-import DataHealth from '../components/console/DataHealth'
+import {epochMs,HOUR} from '../services/snapshot'
+import DataHealth, {useWallTime} from '../components/console/DataHealth'
 import OrbitMap from '../components/OrbitMap'
 import WebGLErrorBoundary from '../components/WebGLErrorBoundary'
 import TelemetryReadout from '../components/console/TelemetryReadout'
@@ -28,7 +29,16 @@ export default function LiveTrackingView() {
   const [labels,setLabels] = useState(false)
   const [rotate,setRotate] = useState(false)
   const [expanded,setExpanded] = useState(false)
-  const groups = useMemo(()=>constellationGroups(snapshot),[snapshot])
+  const [recent,setRecent] = useState(false)
+  const wallTime=useWallTime()
+  const since=recent ? wallTime-48*HOUR : 0
+  const groups = useMemo(()=>constellationGroups(snapshot,since),[snapshot,since])
+  const [testing,setTesting] = useState(false)
+  const [report,setReport] = useState('')
+  function finishTest(message:string) {
+    setTesting(false)
+    setReport(message)
+  }
   const [map,setMap] = useState(false)
   const [economy,setEconomy] = useState(false)
   const [active,setActive] = useState(new Set<ConstellationGroup>())
@@ -36,7 +46,23 @@ export default function LiveTrackingView() {
   const [ready,setReady] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const [full,setFull] = useState(false)
-  const results = filteredSatellites
+  const results = useMemo(()=>since
+    ? filteredSatellites.filter(s=>s.omm && epochMs(s.omm)>=since)
+    : filteredSatellites,[filteredSatellites,since])
+  useEffect(()=>{
+    if (since && selectedSat && (!selectedSat.omm || epochMs(selectedSat.omm)<since)) triggerResetView()
+  },[since,selectedSat,triggerResetView])
+  useEffect(()=>{
+    if (!testing) return
+    const cancel = ()=>finishTest('Test interrupted. Keep the 3D cockpit visible for six seconds.')
+    if (map || failed || economy) cancel()
+    document.addEventListener('visibilitychange',cancel)
+    const timeout = window.setTimeout(cancel,12000)
+    return ()=>{
+      document.removeEventListener('visibilitychange',cancel)
+      window.clearTimeout(timeout)
+    }
+  },[testing,map,failed,economy])
   const visibleIndex = Math.max(0, Math.min(index, results.length - 1))
   const searchOpen = panel === 'Search'
 
@@ -59,6 +85,7 @@ export default function LiveTrackingView() {
     setExpanded(false)
   }
   function reset() {
+    setRecent(false)
     setPanel(null)
     setRotate(false)
     setSearchQuery('')
@@ -106,17 +133,17 @@ export default function LiveTrackingView() {
       </div>
       <div className="orbit-workspace">
         <div className="tracking-view__scene-container">
-          {map || failed ? <OrbitMap onSelect={select}/> : <WebGLErrorBoundary onUnavailable={setFailed} fallback={<OrbitMap onSelect={select}/> }>
+          {map || failed ? <OrbitMap filteredSatellites={results} onSelect={select}/> : <WebGLErrorBoundary onUnavailable={setFailed} fallback={<OrbitMap filteredSatellites={results} onSelect={select}/> }>
             {!ready && !failed && <span className="earth-loading" role="status">Preparing Earth…</span>}
             <Suspense fallback={<div className="earth-wait">Loading orbital viewer…</div>}>
-              <OrbitScene economy={economy} trails={trails} labels={labels} rotate={rotate} groups={groups} activeGroups={active}
+              <OrbitScene filteredSatellites={results} onTestComplete={testing?finishTest:undefined} economy={economy} trails={trails} labels={labels} rotate={rotate} groups={groups} activeGroups={active}
                 onSelect={select} onReady={setReady} onUnavailable={setFailed} />
             </Suspense>
           </WebGLErrorBoundary>}
         </div>
         <div className="scope-caption">
           <strong>{selectedSat?.name ?? 'Earth overview'}</strong>
-          <span>{results.length} of {satellites.length} objects · {failed ? '2D fallback' : map ? '2D map' : 'SGP4'}</span>
+          <span>{results.length} of {satellites.length} objects{recent?' · ≤48h':''} · {failed ? '2D fallback' : map ? '2D map' : 'SGP4'}</span>
         </div>
         <button className="data-health" aria-expanded={panel==='Data health'} aria-label="Data health"
           onClick={()=>setPanel('Data health')}>
@@ -141,11 +168,11 @@ export default function LiveTrackingView() {
                 onClick={()=>select(sat)}><span>{sat.name}</span><small>{sat.noradId} · {sat.orbitClass}</small></button>)}
               </div>
               {!results.length && <p>No matching objects.</p>}
-              <button onClick={()=>{setSearchQuery('');setFilterRegime('ALL');setIndex(0)}}>Clear filters</button>
+              <button onClick={()=>{setSearchQuery('');setFilterRegime('ALL');setRecent(false);setIndex(0)}}>Clear filters</button>
             </>}
-            {panel==='Radar' && <OverheadRadar satellites={satellites} onSelectSat={select}/>}
-            {panel==='Telemetry' && <TelemetryReadout/>}
-            {panel==='Data health' && <DataHealth onSelect={select}/>}
+            {panel==='Radar' && <OverheadRadar satellites={since?satellites.filter(s=>s.omm && epochMs(s.omm)>=since):satellites} onSelectSat={select}/>}
+            {panel==='Telemetry' && <TelemetryReadout filteredSatellites={results}/>}
+            {panel==='Data health' && <DataHealth recent={recent} setRecent={setRecent} onSelect={select}/>}
             {panel==='Layers' && <>
               <div className="layer-list">
                 <button aria-pressed={map || failed} onClick={()=>{setReady(false);setMap(!(map || failed));setFailed(false);setPanel(null)}}>{failed?'Retry 3D':'2D map'}</button>
@@ -157,6 +184,13 @@ export default function LiveTrackingView() {
                 <button aria-pressed={labels} onClick={()=>setLabels(!labels)}>Object names</button>
                 <button aria-pressed={rotate} disabled={!!selectedSat || economy} onClick={()=>setRotate(!rotate)}>Auto rotate</button>
               </div>
+              <div className="layer-list">
+                <button disabled={!ready || economy || testing} onClick={()=>{setReport('');setTesting(true)}}>
+                  {testing?'Measuring frames…':'Run 6s frame test'}
+                </button>
+              </div>
+              <p role="status">{testing?'Keep this tab visible. You can close Layers and move the globe.':report ||
+                (economy?'Turn off Battery saver to test continuous rendering.':'Measures this browser’s 3D frame rate. Results stay on this device.')}</p>
               <p>Navigation constellations</p>
               <div className="layer-list">{CONSTELLATION_GROUPS.map(g=>
                 <button className="constellation-lens__pill" key={g} disabled={!groups?.[g].length}

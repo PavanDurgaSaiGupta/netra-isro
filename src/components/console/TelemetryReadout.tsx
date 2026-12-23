@@ -1,7 +1,9 @@
 import { useSatellites } from '../../context/SatelliteContext'
 
-export default function TelemetryReadout() {
-  const { selectedSat, filteredSatellites } = useSatellites()
+import type { SatelliteItem } from '../../services/satelliteData'
+
+export default function TelemetryReadout({filteredSatellites}:{filteredSatellites:SatelliteItem[]}) {
+  const { selectedSat } = useSatellites()
   const rows = selectedSat ? [selectedSat] : filteredSatellites
   if (!rows.length) return <p>No objects match these filters.</p>
   const avg = (key: 'speedKmS' | 'altKm' | 'inclinationDeg') => rows.reduce((sum, s) => sum+s[key],0)/rows.length

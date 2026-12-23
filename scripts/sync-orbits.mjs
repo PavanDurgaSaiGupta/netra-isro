@@ -50,6 +50,19 @@ export async function synchronize(previous, request = fetch, now = Date.now(), c
   if (previous && FEEDS.some(key=>previous.feeds[key].length > 5 && snapshot.feeds[key].length < previous.feeds[key].length * .75)) {
     throw new Error('Catalog shrank unexpectedly. Review the upstream feeds.')
   }
+  // A later release can contain an older estimate. Retain the newer epoch only
+  // for the same physical object, still present and still propagating.
+  if (previous) {
+    for (const feed of FEEDS) {
+      const prior = new Map(previous.feeds[feed].map(row=>[+row.NORAD_CAT_ID,row]))
+      snapshot.feeds[feed] = snapshot.feeds[feed].map(row=>{
+        const last=prior.get(+row.NORAD_CAT_ID)
+        if (!last || !row.OBJECT_ID || row.OBJECT_ID!==last.OBJECT_ID || epochMs(last)<=epochMs(row)) return row
+        const state=propagate(json2satrec(last),new Date(snapshot.retrievedAt))
+        return state && Object.values(state.position).every(Number.isFinite) ? last : row
+      })
+    }
+  }
   return snapshot
 }
 

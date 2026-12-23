@@ -14,7 +14,7 @@ jobs:
   refresh:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,6 +24,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: Check rollover and provider failures with test data
+        run: npm test
       - uses: actions/checkout@v4
         with:
           ref: netra-data
@@ -39,3 +41,5 @@ jobs:
           git add catalog.json
           git commit -m 'Refresh CelesTrak orbital snapshot'
           git push origin HEAD:netra-data
+      - name: Verify public snapshot and propagation
+        run: node --import tsx scripts/verify-orbits.mjs snapshot/catalog.json

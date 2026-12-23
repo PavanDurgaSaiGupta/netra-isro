@@ -22,7 +22,7 @@ export function useWallTime() {
   return now
 }
 
-export default function DataHealth({onSelect}:{onSelect:(item:SatelliteItem)=>void}) {
+export default function DataHealth({onSelect,recent,setRecent}:{recent:boolean,setRecent:(on:boolean)=>void,onSelect:(item:SatelliteItem)=>void}) {
   const { snapshot, satellites, apiStatus, refreshData } = useSatellites()
   const now = useWallTime()
   const [checking,setChecking] = useState(false)
@@ -41,10 +41,13 @@ export default function DataHealth({onSelect}:{onSelect:(item:SatelliteItem)=>vo
       <dt>Propagated objects</dt><dd>{satellites.length}</dd>
       <dt>Demo objects</dt><dd>{demo}</dd>
     </dl>
+    {snapshot && <div className="layer-list">
+      <button aria-pressed={recent} onClick={()=>setRecent(!recent)}>Last 48h only · {satellites.length-old.length-demo}</button>
+    </div>}
     {old.length>0 && <details className="older-epochs">
       <summary>Inspect older elements</summary>
       <div className="layer-list">{old.map(s=>
-        <button key={s.id} onClick={()=>onSelect(s)}>{s.name} · #{s.noradId}</button>
+        <button key={s.id} onClick={()=>{setRecent(false);onSelect(s)}}>{s.name} · #{s.noradId} · {s.omm && epochAge(epochMs(s.omm),now)}</button>
       )}</div>
     </details>}
     <p>Positions are SGP4 estimates. An epoch is the reference time for each object's orbital data. Older elements can give less accurate predictions.</p>

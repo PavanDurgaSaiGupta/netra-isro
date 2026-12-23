@@ -1,8 +1,8 @@
 import {useSatellites} from '../context/SatelliteContext'
 import type {SatelliteItem} from '../services/satelliteData'
 
-export default function OrbitMap({onSelect}:{onSelect:(sat: SatelliteItem)=>void}) {
-  const {filteredSatellites,selectedSat} = useSatellites()
+export default function OrbitMap({onSelect,filteredSatellites}:{filteredSatellites:SatelliteItem[],onSelect:(sat: SatelliteItem)=>void}) {
+  const {selectedSat} = useSatellites()
   return <div className="flat-earth" role="region" aria-label="2D orbital map">
     <div className="map-surface" style={{backgroundImage:'url('+import.meta.env.BASE_URL+'textures/earth-day.jpg)'}}>
       {filteredSatellites.map(s=><button type="button" key={s.id} title={s.name} aria-label={s.name}

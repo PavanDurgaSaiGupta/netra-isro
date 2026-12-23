@@ -205,7 +205,36 @@ function ConstellationPoints({
   )
 }
 
+// Count actual Three.js frame callbacks. Background tabs and demand rendering
+// are excluded so an idle interval cannot masquerade as a GPU slowdown.
+function FrameTest({finish}:{finish:(message:string)=>void}) {
+  const sample = useRef({start:0,last:0,intervals:[] as number[],done:false})
+  useFrame(({gl})=>{
+    const state=sample.current
+    if (state.done || document.hidden) return
+    const now=performance.now()
+    if (!state.start) {
+      state.start=state.last=now
+      return
+    }
+    state.intervals.push(now-state.last)
+    state.last=now
+    const duration=now-state.start
+    if (duration<6000) return
+    state.done=true
+    const gaps=state.intervals.sort((a,b)=>a-b)
+    const fps=Math.round(gaps.length*1000/duration)
+    const p95=Math.round(gaps[Math.ceil(gaps.length*.95)-1])
+    const canvas=gl.domElement
+    finish(fps+' FPS average · '+p95+' ms p95 frame time · '+canvas.width+' × '+canvas.height+' px. '+
+      (fps<30?'Try Battery saver or the 2D map.':''))
+  })
+  return null
+}
+
 interface SceneProps {
+  filteredSatellites: SatelliteItem[]
+  onTestComplete?: (message:string)=>void
   economy: boolean
   trails: boolean
   labels: boolean
@@ -252,9 +281,9 @@ function DebrisCloud({items,onSelect}:{items:SatelliteItem[], onSelect:SceneProp
 }
 const earthSphere = new THREE.Sphere(new THREE.Vector3(),2)
 
-export default function OrbitScene({economy,trails,labels,rotate,groups,activeGroups,onSelect,onReady,onUnavailable}: SceneProps) {
+export default function OrbitScene({filteredSatellites,onTestComplete,economy,trails,labels,rotate,groups,activeGroups,onSelect,onReady,onUnavailable}: SceneProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null)
-  const { filteredSatellites, selectedSat, recenterTrigger, resetViewTrigger, timeRate } = useSatellites()
+  const { selectedSat, recenterTrigger, resetViewTrigger, timeRate } = useSatellites()
   const { profile } = useAdaptiveRendering()
   const hasWebGL = useMemo(() => isWebGLAvailable(), [])
   useEffect(()=>{ onUnavailable(!hasWebGL) },[hasWebGL,onUnavailable])
@@ -296,6 +325,7 @@ export default function OrbitScene({economy,trails,labels,rotate,groups,activeGr
           <Earth segments={economy ? 32 : profile.sphereSegments} />
           <GroundStationBeam />
           <FirstFrame onReady={onReady} />
+          {onTestComplete && <FrameTest finish={onTestComplete}/>}
           <Starfield3D count={economy ? 240 : profile.starCount} />
           {selectedSat && <TargetPath elements={elementKey(selectedSat)} period={selectedSat.periodMin}/>}
           {groups && <ConstellationPoints activeGroups={activeGroups} groups={groups} />}

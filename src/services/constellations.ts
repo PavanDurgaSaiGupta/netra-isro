@@ -1,4 +1,4 @@
-import { navigation, type Snapshot } from './snapshot'
+import { epochMs, navigation, type Snapshot } from './snapshot'
 import type { OMMJsonObject } from 'satellite.js'
 
 export type ConstellationGroup = 'irnss' | 'gps-ops' | 'galileo' | 'beidou'
@@ -13,9 +13,10 @@ export const CONSTELLATION_LABELS: Record<ConstellationGroup, string> = {
 }
 
 export type ConstellationSat = {noradId: number; omm: OMMJsonObject}
-export function constellationGroups(snapshot: Snapshot | null) {
+export function constellationGroups(snapshot: Snapshot | null, since=0) {
   const groups: Record<ConstellationGroup, ConstellationSat[]> = {irnss:[], 'gps-ops':[], galileo:[], beidou:[]}
   for (const omm of snapshot?.feeds.active ?? []) {
+    if (epochMs(omm)<since) continue
     const key = navigation(omm.OBJECT_NAME)
     if (key) groups[key].push({noradId:+omm.NORAD_CAT_ID,omm})
   }
