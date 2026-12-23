@@ -1,6 +1,7 @@
+import type { OMMJsonObject } from 'satellite.js'
+
 export type SeedItem = {
-  feed?: string
-  stale?: boolean
+  omm?: OMMJsonObject
   id: string
   name: string
   noradId: number
@@ -31,15 +32,15 @@ export const SEED_CATALOG: SeedItem[] = [
   {
     id: 'risat-2b',
     name: 'RISAT-2B (RADAR)',
-    noradId: 44252,
+    noradId: 44233,
     type: 'payload',
     orbitClass: 'LEO',
     color: '#ff6b1a',
     operator: 'ISRO / RADAR',
     conjunctionRisk: 'LOW',
     launchYear: 2019,
-    tle1: '1 44252U 19028A   26056.84124560  .00000388  00000+0  19842-4 0  9991',
-    tle2: '2 44252  37.0014 142.1124 0011245  84.1254 276.1452 15.18542104278451',
+    tle1: '1 44233U 19028A   26056.84124560  .00000388  00000+0  19842-4 0  9991',
+    tle2: '2 44233  37.0014 142.1124 0011245  84.1254 276.1452 15.18542104278451',
   },
   {
     id: 'resourcesat-2a',

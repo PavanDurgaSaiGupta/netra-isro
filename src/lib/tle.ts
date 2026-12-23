@@ -68,7 +68,7 @@ export function sampleOrbit(satrec: SatRec, now: Date, fromMin: number, toMin: n
   for (let m = fromMin; m <= toMin; m += stepMin) {
     const d = new Date(now.getTime() + m * 60_000)
     const r = propagate(satrec, d)
-    const p = r.position
+    const p = r?.position
     if (p && typeof p === 'object') {
       pts.push({ x: p.x, y: p.y, z: p.z })
     }
@@ -79,8 +79,8 @@ export function sampleOrbit(satrec: SatRec, now: Date, fromMin: number, toMin: n
 export function currentPosition(satrec: SatRec, date = new Date()): { altKm: number; velKms: number } | null {
   void gstime // kept for parity with ground-track upgrades; propagate() takes Date directly
   const r = propagate(satrec, date)
-  const pos = r.position
-  const vel = r.velocity
+  const pos = r?.position
+  const vel = r?.velocity
   if (!pos || typeof pos !== 'object' || !vel || typeof vel !== 'object') return null
   return {
     altKm: Math.hypot(pos.x, pos.y, pos.z) - 6371,

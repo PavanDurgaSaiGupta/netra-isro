@@ -1,21 +1,12 @@
 import * as satellite from 'satellite.js'
-import {
-  CELESTRAK_TLE_URL,
-  DEBRIS_GROUP_URLS,
-  readCelesTrakCache,
-  readCelesTrakPayloadAnyAge,
-  readEtags,
-  writeCelesTrakCache,
-  validTLE,
-  type CelesTrakResult,
-} from './tleCache.js'
+import { validTLE } from './tleCache.js'
 import { SEED_CATALOG, type SeedItem } from './seedCatalog.js'
-
-// Re-export cache/TLE primitives for existing barrel imports (regression.test.mjs etc.)
-export { CELESTRAK_TLE_URL, validTLE, readCelesTrakCache, writeCelesTrakCache }
-export type { CelesTrakResult, SeedItem }
+export { validTLE }
+export type { SeedItem }
 
 export interface SatelliteItem {
+  omm?: satellite.OMMJsonObject
+  nextPos?: [number, number, number]
   id: string
   name: string
   noradId: number
@@ -78,18 +69,20 @@ export function geodeticToVector3(lat: number, lng: number, altKm: number): [num
   return [x, y, z]
 }
 
-// Parsing a TLE is expensive and the whole catalog is re-propagated every 1.5 s tick —
-// parse each element set once and reuse the satrec.
-const satrecCache = new Map<string, ReturnType<typeof satellite.twoline2satrec>>()
-function getSatrec(tle1: string, tle2: string): ReturnType<typeof satellite.twoline2satrec> {
-  const key = `${tle1}|${tle2}`
-  let rec = satrecCache.get(key)
-  if (!rec) {
-    rec = satellite.twoline2satrec(tle1, tle2)
-    satrecCache.set(key, rec)
-  }
-  return rec
+export type Elements = Pick<SeedItem,'noradId' | 'tle1' | 'tle2' | 'omm'>
+
+export function elementKey({noradId,tle1,tle2,omm}: Elements) {
+  return JSON.stringify({noradId,tle1,tle2,omm})
 }
+
+export function createRecord(item: Elements) {
+  if (item.omm) return satellite.json2satrec(item.omm)
+  if (!validTLE(item.tle1,item.tle2,item.noradId)) throw new Error('Invalid TLE')
+  return satellite.twoline2satrec(item.tle1,item.tle2)
+}
+
+// Catalog objects are immutable. Retire parsed records when their snapshot is replaced.
+const records = new WeakMap<SeedItem,satellite.SatRec>()
 
 // Compute live orbital state via satellite.js SGP4 propagator
 export function computeState(
@@ -99,8 +92,12 @@ export function computeState(
 ): SatelliteItem | null {
   try {
     if (!Number.isFinite(date.getTime())) return null
-    const satrec = getSatrec(base.tle1, base.tle2)
-    if (satrec.error || !validTLE(base.tle1, base.tle2, base.noradId)) return null
+    let satrec = records.get(base)
+    if (!satrec) {
+      if (!base.omm && !validTLE(base.tle1,base.tle2,base.noradId)) return null
+      satrec = createRecord(base)
+      records.set(base,satrec)
+    }
     const pv = satellite.propagate(satrec, date)
     if (!pv || !pv.position || !pv.velocity ||
       typeof pv.position === 'boolean' || typeof pv.velocity === 'boolean' ||
@@ -140,7 +137,7 @@ export function computeState(
       source,
       inclinationDeg,
       periodMin,
-      launchYear: base.launchYear || 2019,
+      launchYear: base.launchYear,
       isAscending: pv.velocity.z >= 0,
     }
   } catch (err) {
@@ -159,7 +156,7 @@ function isISROName(name: string): boolean {
   )
 }
 
-function classifyOrbit(meanMotion: number, inclination: number): SeedItem['orbitClass'] {
+export function classifyOrbit(meanMotion: number, inclination: number): SeedItem['orbitClass'] {
   return Math.abs(meanMotion - 1.0027) < 0.05
     ? inclination < 5
       ? 'GEO'
@@ -208,153 +205,4 @@ export function parseCelesTrakTLE(text: string): Array<(typeof SEED_CATALOG)[0]>
     }
   }
   return liveItems
-}
-
-// Conditional GP fetch — an If-None-Match hit returns 304 and costs zero payload.
-interface GpFetchResult {
-  status: 200 | 304
-  text: string
-  etag: string | null
-}
-
-async function gpFetch(url: string, etag: string | null): Promise<GpFetchResult | null> {
-  try {
-    const headers: Record<string, string> = etag ? { 'If-None-Match': etag } : {}
-    const res = await fetch(url, { headers, signal: AbortSignal.timeout(6000) })
-    if (res.status === 304) return { status: 304, text: '', etag }
-    if (!res.ok) return null
-    return { status: 200, text: await res.text(), etag: res.headers.get('etag') }
-  } catch {
-    return null
-  }
-}
-
-// Debris clouds are fetched live so the catalog carries real, current fragments;
-// the per-cloud cap keeps rendering and the localStorage payload bounded.
-const MAX_PER_CLOUD = 30
-
-function parseDebrisGroup(text: string): SeedItem[] {
-  const lines = text.split(/\r?\n/)
-  const out: SeedItem[] = []
-  for (let i = 0; i < lines.length - 2 && out.length < MAX_PER_CLOUD; i++) {
-    const name = lines[i].trim() || 'ORBITAL DEBRIS'
-    const l1 = lines[i + 1]
-    const l2 = lines[i + 2]
-    if (!l1.startsWith('1 ') || !l2.startsWith('2 ')) continue
-    const norad = Number(l1.slice(2, 7))
-    if (!Number.isInteger(norad)) continue
-    i += 2
-    if (!validTLE(l1, l2, norad)) continue
-    const inclination = Number(l2.slice(8, 16))
-    const meanMotion = Number(l2.slice(52, 63))
-    const launchYear = Number(l1.slice(9, 11))
-    if (!Number.isFinite(inclination) || !Number.isFinite(meanMotion) || meanMotion <= 0) continue
-    out.push({
-      id: `deb-${norad}`,
-      name,
-      noradId: norad,
-      type: 'debris',
-      orbitClass: classifyOrbit(meanMotion, inclination),
-      color: '#ff5a3c',
-      operator: 'ORBITAL DEBRIS',
-      conjunctionRisk: 'MEDIUM',
-      launchYear: launchYear + (launchYear >= 57 ? 1900 : 2000),
-      tle1: l1,
-      tle2: l2,
-    })
-  }
-  return out
-}
-
-export async function fetchLiveCelesTrak(): Promise<CelesTrakResult> {
-  const cached = readCelesTrakCache()
-  if (cached) return cached
-
-  const etags = readEtags()
-  const previous = readCelesTrakPayloadAnyAge()
-  const older = previous?.items ?? SEED_CATALOG
-  const sources = [CELESTRAK_TLE_URL, ...DEBRIS_GROUP_URLS]
-  const byId = new Map<number, SeedItem>()
-  let complete = true
-  let refreshed = false
-
-  for (const url of sources) {
-    const primary = url === CELESTRAK_TLE_URL
-    const prior = older.filter(item => primary ? item.type !== 'debris' : item.feed === url)
-    const response = await gpFetch(url, prior.length && previous ? etags[url] ?? null : null)
-    const parsed = response?.status === 200
-      ? (primary ? parseCelesTrakTLE(response.text) : parseDebrisGroup(response.text))
-      : []
-    let items = prior
-    if (parsed.length >= (primary ? 5 : 1)) {
-      items = parsed.map(item => ({ ...item, feed: url }))
-      if (response?.etag) etags[url] = response.etag
-      else delete etags[url]
-      refreshed = true
-    } else if (response?.status === 304 && prior.length && previous) {
-      refreshed = true
-    } else {
-      complete = false
-      items = prior.map(item => ({ ...item, stale: true }))
-    }
-    for (const item of items) byId.set(item.noradId, item)
-  }
-  if (!refreshed) return previous
-    ? { items: previous.items, status: 'CACHE', fetchedAt: previous.fetchedAt }
-    : { items: SEED_CATALOG, status: 'SEED', fetchedAt: 0 }
-
-  if (![...byId.values()].some(item => item.type === 'debris')) {
-    for (const item of SEED_CATALOG.filter(item => item.type === 'debris')) byId.set(item.noradId, item)
-  }
-  const items = [...byId.values()]
-  // Publish a cache snapshot and its validators together only after a complete sync.
-  if (complete) writeCelesTrakCache(items, Date.now(), etags)
-  return { items, status: complete ? 'ONLINE' : 'PARTIAL', fetchedAt: Date.now() }
-}
-
-// Fetch live ISS telemetry from wheretheiss.at
-export async function fetchLiveISS(): Promise<{
-  lat: number
-  lng: number
-  altKm: number
-  speedKmS: number
-  pos3D: [number, number, number]
-  visibility: string
-  azimuthDeg: number
-  elevationDeg: number
-  rangeKm: number
-} | null> {
-  try {
-    const res = await fetch('https://api.wheretheiss.at/v1/satellites/25544', {
-      signal: AbortSignal.timeout(3500),
-    })
-    if (!res.ok) return null
-    const d = await res.json()
-    const lat = d.latitude
-    const lng = d.longitude
-    const altKm = d.altitude
-    const speedKmS = d.velocity / 3600 // km/h to km/s
-
-    const issGeodetic = {
-      latitude: satellite.degreesToRadians(lat),
-      longitude: satellite.degreesToRadians(lng),
-      height: altKm,
-    }
-    const issEcf = satellite.geodeticToEcf(issGeodetic)
-    const look = satellite.ecfToLookAngles(BENGALURU_OBSERVER, issEcf)
-
-    return {
-      lat,
-      lng,
-      altKm,
-      speedKmS,
-      pos3D: geodeticToVector3(lat, lng, altKm),
-      visibility: d.visibility,
-      azimuthDeg: (look.azimuth * 180) / Math.PI,
-      elevationDeg: (look.elevation * 180) / Math.PI,
-      rangeKm: look.rangeSat,
-    }
-  } catch {
-    return null
-  }
 }

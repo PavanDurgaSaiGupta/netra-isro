@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSatellites } from '../context/SatelliteContext'
-import { type SatelliteItem } from '../services/satelliteData'
+import type { SatelliteItem } from '../services/satelliteData'
 import { fetchSubpointRegion } from '../services/issTrack'
 import HudIcon from './HudIcon'
 import {
   describeNextPass,
   formatCountdown,
   predictPasses,
-  type PassPrediction,
 } from '../services/passes'
 
 interface Props {
@@ -44,16 +43,11 @@ export default function OverheadRadar({ satellites, onSelectSat }: Props) {
     }
   }, [geoKey])
 
-  const issTleKey = issData ? issData.tle1 + '|' + issData.tle2 : null
   const windowStart = Math.floor(issNowMs / 60000) * 60000
-  const issPasses = useMemo<PassPrediction[] | null>(() => {
-    if (!issTleKey) return null
-    const [tle1,tle2] = issTleKey.split('|')
-    return predictPasses({ noradId: 25544, tle1, tle2 }, 48, undefined, windowStart)
-  }, [issTleKey, windowStart])
+  const issPasses = issData ? predictPasses(issData, 48, undefined, windowStart) : null
   const issNext = describeNextPass(issPasses, issNowMs)
   let issPassLine = 'NEXT PASS: NONE WITHIN 48 H'
-  if (!issTleKey) {
+  if (!issData) {
     issPassLine = 'NEXT PASS: ISS NOT IN TRACK LIST'
   } else if (!issPasses) {
     issPassLine = 'NEXT PASS: COMPUTING…'
@@ -152,7 +146,7 @@ export default function OverheadRadar({ satellites, onSelectSat }: Props) {
               <div>STATION: ISTRAC / DSSAM</div>
               <div>COORD: 12.9716° N, 77.5946° E</div>
               <div>COVERAGE: 3,200 KM RADIUS</div>
-              <div title="Predicted time until the ISS next rises above the ISTRAC horizon (from its TLE)">
+              <div title="Predicted time until the ISS next rises above the ISTRAC horizon (from its orbital elements)">
                 {issPassLine}
               </div>
             </div>

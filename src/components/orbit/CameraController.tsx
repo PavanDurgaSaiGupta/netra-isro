@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
@@ -13,6 +13,7 @@ import {
 import type { SatelliteItem } from '../../services/satelliteData'
 
 // Scratch vector — the follow loop runs every frame; never allocate inside useFrame
+const _nextPos = new THREE.Vector3()
 const _livePos = new THREE.Vector3()
 const _followCamera = new THREE.Vector3()
 const _offset = new THREE.Vector3(0.12, 0.14, 0.12)
@@ -31,7 +32,7 @@ export default function CameraController({
   recenterTrigger: number
   resetViewTrigger: number
 }) {
-  const { camera } = useThree()
+  const { camera, invalidate } = useThree()
   const isFollowingRef = useRef(false)
   const isUserDraggingRef = useRef(false)
   const lastTargetIdRef = useRef<string | null>(null)
@@ -133,13 +134,14 @@ export default function CameraController({
           .addScaledVector(midDir, Math.sin(Math.PI * e) * bulge)
         ctrl.target.copy(startTgt).lerp(targetPos, e)
         ctrl.update()
+        invalidate()
       },
       onComplete: () => {
         isFollowingRef.current = true
         activeTweenRef.current = null
       },
     })
-  }, [selectedSat, recenterTrigger, camera, controlsRef])
+  }, [selectedSat, recenterTrigger, camera, controlsRef, invalidate])
 
   useEffect(() => {
     if (!controlsRef.current) return
@@ -175,16 +177,21 @@ export default function CameraController({
         camera.position.set(animProxy.cx, animProxy.cy, animProxy.cz)
         ctrl.target.set(animProxy.tx, animProxy.ty, animProxy.tz)
         ctrl.update()
+        invalidate()
       },
       onComplete: () => {
         activeTweenRef.current = null
       },
     })
-  }, [resetViewTrigger, camera, controlsRef])
+  }, [resetViewTrigger, camera, controlsRef, invalidate])
 
+  const sampleAge = useRef(0)
+  useLayoutEffect(()=>{sampleAge.current=0},[selectedSat])
   useFrame((_, dt) => {
+    sampleAge.current=Math.min(1,sampleAge.current+dt/1.5)
     if (isFollowingRef.current && selectedSat && controlsRef.current && !isUserDraggingRef.current && !activeTweenRef.current) {
       _livePos.set(...selectedSat.pos3D)
+      if (selectedSat.nextPos) _livePos.lerp(_nextPos.set(...selectedSat.nextPos),sampleAge.current)
       // Keep the camera on the same side of Earth as the target during long passes.
       const blend = 1 - Math.exp(-Math.min(dt, 0.2) * 6)
       _followCamera.copy(_livePos).normalize().add(_offset).normalize()

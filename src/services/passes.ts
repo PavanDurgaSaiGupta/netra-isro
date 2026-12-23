@@ -1,6 +1,6 @@
 import * as satellite from 'satellite.js'
 import type { GeodeticLocation } from 'satellite.js'
-import { BENGALURU_OBSERVER, formatIST, validTLE } from './satelliteData.js'
+import { BENGALURU_OBSERVER, formatIST, createRecord, elementKey, type Elements } from './satelliteData.js'
 
 /**
  * Pass prediction over the ISTRAC Bengaluru ground station (contract item 4).
@@ -13,11 +13,7 @@ import { BENGALURU_OBSERVER, formatIST, validTLE } from './satelliteData.js'
  */
 
 /** Minimal shape predictPasses needs — SeedItem and SatelliteItem both satisfy it. */
-export interface PassTarget {
-  noradId: number
-  tle1: string
-  tle2: string
-}
+export type PassTarget = Elements
 
 /**
  * One predicted pass. `aosUtc`/`losUtc` are the contract's field names and hold
@@ -52,23 +48,6 @@ const LOS_CLOSE_PAD_MS = 2 * 3_600_000
  * them has already set). */
 const CACHE_TTL_MS = 30 * 60_000
 const DEFAULT_HOURS_AHEAD = 48
-
-// TLE parsing is expensive; parse each element set once and reuse the satrec
-// (same pattern as satelliteData.getSatrec).
-const satrecCache = new Map<string, ReturnType<typeof satellite.twoline2satrec>>()
-function getSatrec(tle1: string, tle2: string): ReturnType<typeof satellite.twoline2satrec> | null {
-  const key = `${tle1}|${tle2}`
-  let rec = satrecCache.get(key)
-  if (!rec) {
-    try {
-      rec = satellite.twoline2satrec(tle1, tle2)
-    } catch {
-      return null
-    }
-    satrecCache.set(key, rec)
-  }
-  return rec
-}
 
 // Session-level pass cache, keyed per noradId (contract).
 interface PassCacheEntry {
@@ -155,11 +134,8 @@ export function predictPasses(
   observer: GeodeticLocation = BENGALURU_OBSERVER,
   now = Date.now(),
 ): PassPrediction[] {
-  if (!base || !Number.isFinite(base.noradId) || !validTLE(base.tle1, base.tle2, base.noradId)) return []
-  const satrec = getSatrec(base.tle1, base.tle2)
-  if (!satrec || satrec.error) return []
-
-  const elements = base.tle1 + base.tle2
+  if (!base || !Number.isFinite(base.noradId)) return []
+  const elements = elementKey(base)
   const windowEnd = now + Math.max(hoursAhead, 0) * 3_600_000
 
   if (observer === BENGALURU_OBSERVER) {
@@ -175,6 +151,9 @@ export function predictPasses(
     }
   }
 
+  let satrec: satellite.SatRec
+  try { satrec = createRecord(base) } catch { return [] }
+  if (satrec.error) return []
   const hardEnd = windowEnd + LOS_CLOSE_PAD_MS
   const passes: PassPrediction[] = []
   let prevT: number | null = null // time of the previous finite sample

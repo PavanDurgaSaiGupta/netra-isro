@@ -14,6 +14,7 @@ const MARKER_SCALE_BASE = 8.5
 
 // Scratch vectors — shared across marker instances but only ever used
 // synchronously inside a single useFrame callback, so reuse is safe.
+const _next = new THREE.Vector3()
 const _satPos = new THREE.Vector3()
 const _camToSat = new THREE.Vector3()
 const _dir = new THREE.Vector3()
@@ -160,6 +161,8 @@ export default function SatelliteMarker({
   labelsMode?: 'all' | 'selected'
 }) {
   const pos = sat.pos3D
+  const motionAge = useRef(0)
+  useLayoutEffect(()=>{motionAge.current=0},[pos])
   const markerColor = sat.type === 'debris' ? '#ff7845' : '#60ebce'
   const groupRef = useRef<THREE.Group>(null)
   const haloRef = useRef<THREE.Sprite>(null)
@@ -228,8 +231,13 @@ export default function SatelliteMarker({
 
   // Distance compensation (#6) + occlusion/distance label logic — zero
   // allocations per frame.
-  useFrame(({ camera, size }) => {
+  useFrame(({ camera, size },dt) => {
     _satPos.set(...sat.pos3D)
+    if (sat.nextPos) {
+      motionAge.current = Math.min(1,motionAge.current+dt/1.5)
+      _satPos.lerp(_next.set(...sat.nextPos),motionAge.current)
+    }
+    groupRef.current?.position.copy(_satPos)
     if (reticleRef.current) reticleRef.current.quaternion.copy(camera.quaternion)
     _camToSat.copy(_satPos).sub(camera.position)
     const dist = _camToSat.length()

@@ -1,4 +1,10 @@
-import { SEED_CATALOG, computeState, parseCelesTrakTLE, validTLE, CELESTRAK_TLE_URL, formatIST } from './src/services/satelliteData.ts'
+import {snapshot,now,csv} from './tests/orbitFixture.mjs'
+import assert from 'node:assert/strict'
+import {buildSnapshot, synchronize} from './scripts/sync-orbits.mjs'
+import {CATALOG_URL,catalogItems} from './src/services/catalog.ts'
+import {predictPasses} from './src/services/passes.ts'
+import {FEEDS, HOUR, epochMs,validSnapshot} from './src/services/snapshot.ts'
+import { SEED_CATALOG, computeState, parseCelesTrakTLE, validTLE, formatIST } from './src/services/satelliteData.ts'
 import {
   MIN_STANDOFF,
   SAFE_PATH_R,
@@ -40,7 +46,7 @@ const isroOnly = `CARTOSAT-3A
 const parsedISRO = parseCelesTrakTLE(isroOnly)
 check(parsedISRO.length === 1 && parsedISRO[0].id === 'isro-99999' && parsedISRO[0].operator === 'ISRO', 'parser creates isro-* entry for unknown ISRO satellite')
 
-check(CELESTRAK_TLE_URL.includes('FORMAT=tle'), 'endpoint requests TLE format, not OMM JSON')
+check(CATALOG_URL.endsWith('/netra-data/catalog.json'), 'shared snapshot endpoint')
 
 check(formatIST(new Date('2026-09-17T06:00:00Z')) === '11:30:00', `formatIST converts UTC to IST (got ${formatIST(new Date('2026-09-17T06:00:00Z'))})`)
 
@@ -62,46 +68,28 @@ check(flightDuration(0) === 1.0, 'flight duration floored at 1.0s')
 check(flightDuration(10) === 1.75, 'flight duration capped at 1.75s for long hops')
 check(Math.abs(flightDuration(4) - 1.42) < 1e-9, 'flight duration scales linearly mid-range')
 
-// Regression for mixed provider results. Each 304 must reuse only its own feed.
-const {fetchLiveCelesTrak} = await import('./src/services/satelliteData.ts')
-const {writeCelesTrakCache,DEBRIS_GROUP_URLS} = await import('./src/services/tleCache.ts')
-const storage = new Map()
-const originalFetch = globalThis.fetch
-const originalStorage = Object.getOwnPropertyDescriptor(globalThis,'localStorage')
-try {
-  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
-    getItem: key => storage.get(key) ?? null, setItem: (key,value) => storage.set(key,value)
-  }})
-  const snapshot = SEED_CATALOG.map((item,i) => ({
-    ...item, feed:item.type === 'debris' ? DEBRIS_GROUP_URLS[i % 4] : CELESTRAK_TLE_URL
-  }))
-  writeCelesTrakCache(snapshot, Date.now()-3600000,
-    Object.fromEntries([CELESTRAK_TLE_URL,...DEBRIS_GROUP_URLS].map(url=>[url,'fixture'])))
-  const requests = []
-  globalThis.fetch = async url => {
-    requests.push(url)
-    return new Response(null,{status:url===CELESTRAK_TLE_URL?503:304})
-  }
-  const partial = await fetchLiveCelesTrak()
-  check(partial.status==='PARTIAL','a payload outage never reports a fully live catalog')
-  check(partial.items.length===snapshot.length && new Set(partial.items.map(x=>x.noradId)).size===snapshot.length,
-    'mixed responses keep one entry per NORAD ID')
-  requests.length = 0
-  globalThis.fetch = async url => {
-    requests.push(url)
-    return new Response(null,{status:304})
-  }
-  const unchanged = await fetchLiveCelesTrak()
-  check(requests.length===5 && unchanged.items.length===snapshot.length,'an unchanged primary feed still checks every debris group')
-  storage.clear()
-  globalThis.fetch = async url => new Response(url===CELESTRAK_TLE_URL ? null : synthetic, {status:url===CELESTRAK_TLE_URL?503:200})
-  const cold = await fetchLiveCelesTrak()
-  check(cold.items.some(x=>x.noradId===25544) && cold.status==='PARTIAL','cold partial response keeps payloads available')
-} finally {
-  globalThis.fetch = originalFetch
-  if (originalStorage) Object.defineProperty(globalThis,'localStorage',originalStorage)
-  else delete globalThis.localStorage
-}
-
+const catalog = catalogItems(snapshot)
+const eos = catalog.find(s=>s.noradId===100607)
+check(catalog.length===15 && catalog.filter(s=>s.type==='debris').length===4,'deduplicate IDs and keep navigation overlays separate')
+check(epochMs(eos.omm)===now-HOUR && !!computeState(eos,new Date(now)),'propagate newest six-digit OMM')
+check(predictPasses(eos,48,undefined,now).length>0,'six-digit OMM pass prediction')
+check(!validSnapshot({...snapshot,feeds:{...snapshot.feeds,active:[]}},now),'reject incomplete catalogs')
+assert.throws(()=>buildSnapshot({...csv,[FEEDS[1]]:''},now,now),/incomplete/)
+const directory = time=>new Response(JSON.stringify([{FILE_NAME:'gp-data.csv',FILE_MTIME:'2026-04-01 '+time+' UTC'}]))
+let calls = 0
+const unchanged = async()=>{calls++;return directory('12:00:00')}
+check(await synchronize(snapshot,unchanged,now+HOUR)===null && calls===0,'skip early refresh')
+check(await synchronize(snapshot,unchanged,now+3*HOUR)===null && calls===1,'unchanged directory skips all group downloads')
+calls=0
+await assert.rejects(synchronize(snapshot,async()=>++calls===1 ? directory('14:00:00') : new Response('',{status:403}),now+3*HOUR),/403/)
+check(calls===2 && validSnapshot(snapshot,now),'stop at first blocked request and retain the prior catalog')
+const sources=[]
+const refreshed=await synchronize(snapshot,async url=>{
+  const group = new URL(url).searchParams.get('GROUP')
+  if (!group) return directory('14:00:00')
+  sources.push(group)
+  return new Response(csv[group])
+},now+3*HOUR,()=>now+3*HOUR)
+check(refreshed.publishedAt===now+2*HOUR && sources.join()===FEEDS.join(),'publish a newer complete CSV release with one request per group')
 console.log(failed === 0 ? 'ALL TESTS PASSED' : `SOME TESTS FAILED (${failed})`)
 process.exit(failed === 0 ? 0 : 1)

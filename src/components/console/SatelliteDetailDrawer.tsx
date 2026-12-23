@@ -3,9 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { DUR, EASE, gsap, prefersReducedMotion, stagger, useGSAP } from '../../lib/motion'
 import { useSatellites } from '../../context/SatelliteContext'
 import OdometerNumber from '../shell/OdometerNumber'
+import { epochAge, useWallTime } from './DataHealth'
+import { epochMs, HOUR } from '../../services/snapshot'
 import HudIcon from '../HudIcon'
 import { fetchTransmitters, type RadioTransmitter } from '../../services/satnogs'
-import type { SatelliteItem } from '../../services/satelliteData'
+import { elementKey, type SatelliteItem } from '../../services/satelliteData'
 import {
   describeNextPass,
   formatCountdown,
@@ -14,7 +16,7 @@ import {
 } from '../../services/passes'
 
 const SOURCE_LABEL: Record<SatelliteItem['source'], string> = {
-  celestrak: 'CELESTRAK LIVE',
+  celestrak: 'CELESTRAK GP',
   cached: 'CELESTRAK CACHE',
   seed: 'DEMO ELEMENTS',
   wheretheiss: 'LIVE FEED',
@@ -30,7 +32,8 @@ const RISK_LEVELS: Record<SatelliteItem['conjunctionRisk'], { label: string; wid
  *  (--dur-fast); content is decomposed after the panel is fully off-screen. */
 const EXIT_SLIDE_MS = 240
 
-export default function SatelliteDetailDrawer() {
+export default function SatelliteDetailDrawer({flatMap=false}:{flatMap?:boolean}) {
+  const wallTime = useWallTime()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { selectedSat, simTime: nowMs, filteredSatellites: satellites, setSelectedSat, triggerRecenter, triggerResetView } = useSatellites()
@@ -64,12 +67,11 @@ export default function SatelliteDetailDrawer() {
 
   // Refresh the prediction window on mission minutes. Count down at simulation time.
   const sat = selectedSat || displaySat
-  const tleKey = sat ? `${sat.noradId}|${sat.tle1}|${sat.tle2}` : null
+  const tleKey = sat ? elementKey(sat) : null
   const windowStart = Math.floor(nowMs / 60000) * 60000
   const passes = useMemo<PassPrediction[] | null>(() => {
     if (!tleKey) return null
-    const [id, tle1, tle2] = tleKey.split('|')
-    return predictPasses({ noradId: Number(id), tle1, tle2 }, 48, undefined, windowStart)
+    return predictPasses(JSON.parse(tleKey), 48, undefined, windowStart)
   }, [tleKey, windowStart])
 
   // Drawer open / close slide — owned by REACT STATE + CSS (the token system's
@@ -232,13 +234,17 @@ export default function SatelliteDetailDrawer() {
           <section className="sat-drawer__group" data-dossier="identity" aria-label="Identity">
             <div className="sat-drawer__section-title hud-text">IDENTITY</div>
             <div className="sat-drawer__norad hud-text">
-              <span>LAUNCH YEAR: {sat.launchYear}</span>
+              <span>LAUNCH YEAR: {sat.launchYear || 'Unknown'}</span>
               <span className="sat-drawer__sep">•</span>
               <span>ELEMENTS: {SOURCE_LABEL[sat.source]}</span>
             </div>
             <div className="sat-drawer__tle-box hud-text">
-              <code>{sat.tle1 || 'NO TLE DATA AVAILABLE'}</code>
-              <code>{sat.tle2 || ''}</code>
+              {sat.omm ? <>
+                <code>OMM · NORAD {sat.noradId} · {sat.omm.OBJECT_ID}</code>
+                <code>Epoch {sat.omm.EPOCH.slice(0,19).replace('T',' ')} UTC</code>
+                <code className={wallTime-epochMs(sat.omm)>48*HOUR?'aged':''}>Epoch {epochAge(epochMs(sat.omm),wallTime)} · wall clock</code>
+                <code>Mean motion {Number(sat.omm.MEAN_MOTION).toFixed(5)} rev/day</code>
+              </> : <><code>{sat.tle1}</code><code>{sat.tle2}</code></>}
             </div>
           </section>
 
@@ -444,7 +450,7 @@ export default function SatelliteDetailDrawer() {
 
             {/* Action Buttons */}
             <div className="sat-drawer__actions">
-              <button
+              {!flatMap && <button
                 type="button"
                 className="sat-drawer__btn sat-drawer__btn--secondary"
                 onClick={() => {
@@ -454,16 +460,16 @@ export default function SatelliteDetailDrawer() {
                 title="Fly camera to focus closely on this object in 3D"
               >
                 <HudIcon name="center" /> {pathname === '/tracking' ? 'RECENTER SATELLITE' : 'OPEN IN COCKPIT'}
-              </button>
+              </button>}
               <button
                 type="button"
                 className="sat-drawer__btn sat-drawer__btn--primary"
                 onClick={() => {
                   triggerResetView()
                 }}
-                title="Unfocus and zoom back out to center the Earth"
+                title="Clear selection"
               >
-                RESET TO CENTER EARTH
+                {flatMap?'CLEAR SELECTION':'RESET TO CENTER EARTH'}
               </button>
             </div>
           </section>

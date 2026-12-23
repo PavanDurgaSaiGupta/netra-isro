@@ -3,6 +3,7 @@ import { Component, type ReactNode } from 'react'
 interface Props {
   children: ReactNode
   fallback?: ReactNode
+  onUnavailable?: (value:boolean)=>void
 }
 
 interface State {
@@ -21,6 +22,7 @@ export default class WebGLErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, errorInfo: unknown) {
+    this.props.onUnavailable?.(true)
     console.warn('NETRA 3D Canvas error caught by WebGLErrorBoundary:', error, errorInfo)
   }
 

@@ -25,6 +25,7 @@ const resolveBase = () => {
 export default defineConfig({
   plugins: [react()],
   base: resolveBase(),
+  worker: { format: 'es' },
   build: {
     // No manualChunks: forcing 'three' into a named chunk made it a static dependency of
     // the entry (react-dom was misrouted into it under Rolldown), so every page — including

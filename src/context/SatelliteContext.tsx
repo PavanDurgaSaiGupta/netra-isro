@@ -2,10 +2,12 @@ import React, { createContext, useContext, useEffect, useMemo, useState, useCall
 import {
   type SatelliteItem,
   SEED_CATALOG,
-  computeState,
-  fetchLiveCelesTrak,
   formatIST,
 } from '../services/satelliteData'
+
+import { loadCatalog } from '../services/catalog'
+import type { Snapshot } from '../services/snapshot'
+import { useOrbitStates } from './useOrbitStates'
 
 export interface AlertLogItem {
   id: string
@@ -31,6 +33,7 @@ export type CatalogSyncStatus = 'ONLINE' | 'PARTIAL' | 'CACHE' | 'SEED' | 'STALE
 const SatelliteStatsContext = createContext<SatelliteCatalogStats | null>(null)
 
 interface SatelliteContextType {
+  snapshot: Snapshot | null
   satellites: SatelliteItem[]
   loading: boolean
   selectedSat: SatelliteItem | null
@@ -108,9 +111,9 @@ const INITIAL_ALERTS: AlertLogItem[] = [
 
 const SatelliteContext = createContext<SatelliteContextType | undefined>(undefined)
 
-const SEED_TLES = new Set(SEED_CATALOG.map((s) => `${s.tle1}|${s.tle2}`))
 
 export const SatelliteProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [snapshot,setSnapshot] = useState<Snapshot | null>(null)
   const [rawCatalog, setRawCatalog] = useState(SEED_CATALOG)
   const [loading] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -148,11 +151,12 @@ export const SatelliteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const loadData = useCallback(async (): Promise<CatalogSyncStatus> => {
     const request = ++requestRef.current
     try {
-      const live = await fetchLiveCelesTrak()
+      const live = await loadCatalog()
       if (request !== requestRef.current) return 'STALE'
+      setSnapshot(live.snapshot)
       setRawCatalog(live.items)
-      setDataSource(live.status === 'ONLINE' || live.status === 'PARTIAL' ? 'celestrak' : live.status === 'CACHE' ? 'cached' : 'seed')
-      setApiStatus(live.status === 'ONLINE' || live.status === 'PARTIAL' ? live.status : 'STANDBY')
+      setDataSource(live.status === 'ONLINE' ? 'celestrak' : live.status === 'CACHE' ? 'cached' : 'seed')
+      setApiStatus(live.status === 'ONLINE' ? live.status : 'STANDBY')
       setLastSyncTime(live.fetchedAt ? `${formatIST(new Date(live.fetchedAt))} IST${live.status === 'CACHE' ? ' / CACHED' : ''}` : 'DEMO ELEMENTS')
       return live.status
     } catch {
@@ -161,47 +165,46 @@ export const SatelliteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [])
 
-  // Sync the live catalog on mount, then keep retrying with exponential
-  // backoff while the network path is degraded (CelesTrak frequently answers
-  // 403 to browser-origin calls): 5 min base, doubling up to a 30 min ceiling.
-  // A successful ONLINE sync resets the cadence; the cached/seed fallbacks
-  // keep the cockpit populated in between. Retries stay sparse on purpose —
-  // each failed attempt still surfaces as a network entry in devtools (#4).
+  // Visitors check the shared snapshot. Only the scheduled producer contacts CelesTrak.
   useEffect(() => {
     const req = requestRef
-    let disposed = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let failures = 0
-    const sync = async () => {
-      const status = await loadData()
-      if (disposed || status === 'STALE') return
-      if (status === 'ONLINE') {
-        failures = 0
-        timer = setTimeout(sync, 15 * 60_000)
-        return
-      }
-      failures += 1
-      timer = setTimeout(sync, Math.min(5 * 60_000 * 2 ** (failures - 1), 30 * 60_000))
+    const period = 30*60_000
+    let checkedAt = Date.now()
+    const sync = () => {
+      if (document.hidden) return
+      checkedAt = Date.now()
+      void loadData()
     }
-    void sync()
+    const resume = () => { if (Date.now()-checkedAt >= period) sync() }
+    void loadData()
+    const id = window.setInterval(sync, period)
+    document.addEventListener('visibilitychange',resume)
+    window.addEventListener('online',sync)
     return () => {
-      disposed = true
-      if (timer) clearTimeout(timer)
+      window.clearInterval(id)
+      window.removeEventListener('online',sync)
+      document.removeEventListener('visibilitychange',resume)
       req.current++
     }
   }, [loadData])
 
   // Propagate all satellites every 1.5 seconds using satellite.js SGP4 — at sim time.
   useEffect(() => {
-    const id = setInterval(() => {
+    const advance = () => {
+      if (document.hidden) return
       const now = Date.now()
       const elapsed = Math.max(now - lastTickAtRef.current, 0)
       lastTickAtRef.current = now
       simTimeRef.current += Math.round(elapsed * timeRateRef.current)
       setTick(simTimeRef.current)
       setTimeOffsetMs(simTimeRef.current - now)
-    }, 1500)
-    return () => clearInterval(id)
+    }
+    const id = setInterval(advance,1500)
+    document.addEventListener('visibilitychange',advance)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange',advance)
+    }
   }, [])
 
   // Mission-time control surface (item 7). Rate lives in a ref (read by the interval)
@@ -235,16 +238,7 @@ export const SatelliteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setTick(now)
   }, [])
 
-  // Poll Where The ISS At — OverheadRadar owns the only ISS poll; the previous 5 s poll here
-  // stored into issData that no component reads (dead requests + a provider re-render every 5 s).
-
-  // Compute live states
-  const satellites = useMemo(() => {
-    const now = new Date(tick)
-    return rawCatalog
-      .map((item) => computeState(item, now, SEED_TLES.has(`${item.tle1}|${item.tle2}`) ? 'seed' : item.stale ? 'cached' : dataSource))
-      .filter((s): s is SatelliteItem => Boolean(s))
-  }, [rawCatalog, tick, dataSource])
+  const satellites = useOrbitStates(rawCatalog,tick,timeRate,dataSource)
 
   const selectedSat = satellites.find((sat) => sat.id === selectedId) ?? null
 
@@ -307,6 +301,7 @@ export const SatelliteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const contextValue = useMemo(
     () => ({
       satellites,
+      snapshot,
       loading,
       selectedSat,
       setSelectedSat,
@@ -334,6 +329,7 @@ export const SatelliteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }),
     [
       satellites,
+      snapshot,
       loading,
       selectedSat,
       setSelectedSat,

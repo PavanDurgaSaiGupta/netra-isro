@@ -7,7 +7,7 @@
 [![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
 [![satellite.js](https://img.shields.io/badge/SGP4-satellite.js-FF6B1A?style=flat-square)](https://github.com/shashwatak/satellite-js)
 
-> **NETRA v3** — an educational orbital explorer. Open the India-centered cockpit, select a spacecraft, scrub mission time and inspect predicted passes over Bengaluru. The header identifies demo, cached, mixed and refreshed data.
+> **NETRA v3** — an educational orbital explorer. Open the India-centered cockpit, select a spacecraft, scrub mission time and inspect predicted passes over Bengaluru. The header identifies demo, cached and refreshed data.
 
 **▶ Live: [pavandurgasaigupta.github.io/netra-isro](https://pavandurgasaigupta.github.io/netra-isro/)**
 
@@ -17,7 +17,7 @@
 
 ### 🌍 Live 3D orbital cockpit
 - Photoreal Earth (day/normal/specular/cloud textures) with an additive atmosphere shader, starfield, orbit planes and ground-station beam — rendered with **react-three-fiber**.
-- Every satellite position is **propagated client-side with SGP4** (satellite.js) from live CelesTrak element sets, refreshed on a 1.5 s instrument tick.
+- A Web Worker runs **SGP4** (satellite.js) every 1.5 seconds of active viewing. The cockpit interpolates marker positions between ticks. The simulation clock controls prediction time, independently of catalog updates.
 - Click any object: the camera flies to it, and a staged **dossier drawer** slides in — identity, kinematics (rolling odometer digits), ground-station look angles from ISTRAC Bengaluru, real radio transmitter profiles, and next-pass predictions.
 - The selected path samples SGP4 over one period in Earth-fixed coordinates. Overview orbit rings and altitude scale are schematic. Layers controls names, rings, rotation and navigation constellations.
 
@@ -25,19 +25,27 @@
 - **Scrub the mission**: −10 m to +10 m steps, pause, or run the whole simulation at 1× / 10× / 60× — every orbit, trail, radar blip and telemetry readout follows the simulation clock.
 - **Live dateline**: a bottom-edge timeline with a NOW marker and every DSSAM alert plotted as an event tick — draggable by pointer or keyboard (`role="slider"`).
 
-### 📡 Real data, zero backend
+### 📡 Orbital data and predictions
 | Source | What it feeds |
 | --- | --- |
-| [CelesTrak GP API](https://celestrak.org/) (Dr. T.S. Kelso) | Live ISRO payload elements + four real debris clouds (Cosmos-2251, Fengyun-1C, Cosmos-1408, Iridium-33) + GNSS constellations (IRNSS/NavIC, GPS, Galileo, BeiDou) — ETag/304 conditional caching, seed-catalog offline fallback |
+| [CelesTrak GP API](https://celestrak.org/) (Dr. T.S. Kelso) | Selected Indian missions, ISS, up to 30 fragments per debris family and four navigation overlays (IRNSS, GPS, Galileo, BeiDou) |
 | Mission clock | Simulated ISS coordinates and radar use the same orbital elements as the globe. Live-mode ISS region lookup uses WhereTheISS.at. |
 | [SatNOGS DB](https://db.satnogs.org/) (Libre Space Foundation) | Real RF transmitter profiles — downlink frequencies, modes, baud rates — in the dossier |
 | Client-side SGP4 | **Pass predictions** over ISTRAC Bengaluru (48 h horizon, coarse+refined scan): AOS → max elevation → LOS, with live countdowns |
 
 ### 🧭 Instrument interface (v2)
-- **Direct launch** — opens immediately with a fallback list if WebGL 2 is unavailable. A compact toolbar provides search, radar, telemetry and display options.
+- **Direct launch** — opens immediately with a selectable 2D map and list if WebGL 2 is unavailable. A compact toolbar provides search, radar, telemetry and display options.
 - **Radar-first navigation** — the sidebar is a live polar scope; your routes are contacts under a rotating sweep.
 - **Page transitions as maneuvers**, kinetic hero choreography, Lenis-smooth landing scroll, orbit-band ticker — one motion grammar (GSAP + `@gsap/react`, `prefers-reduced-motion` respected).
 - **A11y-first**: real buttons everywhere, `aria-pressed`/`aria-sort`/`aria-live`, single `h1` per page, keyboard-operable diagnostic rows/sort headers, ≥24 px hit areas, AA contrast tokens, ESC closes the drawer, error boundaries on every lazy route.
+
+### How the catalog stays current
+
+[Refresh orbital data](https://github.com/PavanDurgaSaiGupta/netra-isro/actions/workflows/orbits.yml) runs on GitHub Actions every three hours. The job checks the provider release time, fetches GP CSV once per group when needed, selects the newest epoch for each NORAD ID and tests SGP4 before publishing. It stops on HTTP errors, failed validation or a large unexpected drop in coverage. The [last good snapshot](https://github.com/PavanDurgaSaiGupta/netra-isro/tree/netra-data) remains available independently of Pages builds. Check the workflow logs before manually rerunning a failed job. Respect the [CelesTrak usage policy](https://celestrak.org/usage-policy.php).
+
+The viewer checks the shared snapshot at startup, on reconnect and every 30 minutes while visible. Open **Data** in the cockpit to check manually. A failed request or release older than six hours shows a cached status. IndexedDB retains the latest validated snapshot when available. The bundled demo is the last fallback. A fresh download can contain older individual elements. The data panel flags epochs over 48 hours old and each dossier shows the reference time in UTC.
+
+Use **Layers** to enable battery saver or switch to the 2D map. To test rendering on physical devices, check touch selection, zoom, background and resume, and 3D recovery in Android Chrome and iPhone Safari. The automated browser tests cover layout and fallback behavior only.
 
 ## 🚀 Quick start
 
@@ -52,7 +60,7 @@ npm run dev        # → http://localhost:5173/netra-isro/
 npm run build      # typecheck + production bundle → dist/
 npm run test:cockpit # after build, with Playwright Chromium installed or BROWSER_CHANNEL=chrome
 npm run deploy     # build + publish dist/ to GitHub Pages (gh-pages branch)
-npm test           # regression suite (TLE validation, SGP4 smoke, IST clock)
+npm test           # regression suite (OMM and TLE validation, SGP4, cache safeguards, IST clock)
 npm run lint       # oxlint
 ```
 
@@ -64,7 +72,7 @@ React 19 · TypeScript · Vite 8 · react-three-fiber + three.js · satellite.js
 
 ```
 src/
-├── services/        # satelliteData (SGP4 + CelesTrak), tleCache (ETag), passes,
+├── services/        # catalog, snapshot, SGP4 worker, passes,
 │                    # constellations, satnogs, issTrack — all keyless, cached, paced
 ├── context/         # SatelliteContext — propagation tick + simulation-time control
 ├── components/

@@ -1,5 +1,7 @@
-import { lazy, Suspense, useState, useEffect, useRef } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef, useMemo } from 'react'
 import { useSatellites } from '../context/SatelliteContext'
+import DataHealth from '../components/console/DataHealth'
+import OrbitMap from '../components/OrbitMap'
 import WebGLErrorBoundary from '../components/WebGLErrorBoundary'
 import TelemetryReadout from '../components/console/TelemetryReadout'
 import SatelliteDetailDrawer from '../components/console/SatelliteDetailDrawer'
@@ -8,17 +10,17 @@ import TimeControls from '../components/console/TimeControls'
 import LiveDateline from '../components/console/LiveDateline'
 import HudIcon from '../components/HudIcon'
 import type { SatelliteItem } from '../services/satelliteData'
-import { CONSTELLATION_GROUPS, CONSTELLATION_LABELS, fetchConstellations, type ConstellationGroup } from '../services/constellations'
+import { CONSTELLATION_GROUPS, CONSTELLATION_LABELS, constellationGroups, type ConstellationGroup } from '../services/constellations'
 import './cockpit.css'
 
 const OrbitScene = lazy(() => import('../components/OrbitScene'))
 const REGIMES = ['ALL', 'ISRO', 'DEBRIS', 'LEO', 'MEO', 'GEO'] as const
 const panels = ['Layers','Radar','Telemetry'] as const
-type Panel = typeof panels[number] | 'Search' | null
+type Panel = typeof panels[number] | 'Search' | 'Data health' | null
 export default function LiveTrackingView() {
   const {
     searchQuery, setSearchQuery, filterRegime, setFilterRegime, filteredSatellites,
-    satellites, selectedSat, setSelectedSat, triggerRecenter, triggerResetView, lastSyncTime,
+    satellites, selectedSat, setSelectedSat, triggerRecenter, triggerResetView, snapshot, apiStatus,
   } = useSatellites()
   const [panel,setPanel] = useState<Panel>(null)
   const [index,setIndex] = useState(0)
@@ -26,13 +28,14 @@ export default function LiveTrackingView() {
   const [labels,setLabels] = useState(false)
   const [rotate,setRotate] = useState(false)
   const [expanded,setExpanded] = useState(false)
-  const [groups,setGroups] = useState<Awaited<ReturnType<typeof fetchConstellations>> | null>(null)
+  const groups = useMemo(()=>constellationGroups(snapshot),[snapshot])
+  const [map,setMap] = useState(false)
+  const [economy,setEconomy] = useState(false)
   const [active,setActive] = useState(new Set<ConstellationGroup>())
   const [failed,setFailed] = useState(false)
   const [ready,setReady] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const [full,setFull] = useState(false)
-  const [requested,setRequested] = useState(false)
   const results = filteredSatellites
   const visibleIndex = Math.max(0, Math.min(index, results.length - 1))
   const searchOpen = panel === 'Search'
@@ -42,12 +45,6 @@ export default function LiveTrackingView() {
     document.addEventListener('fullscreenchange',change)
     return () => document.removeEventListener('fullscreenchange',change)
   }, [])
-  useEffect(() => {
-    if (!requested) return
-    let current = true
-    fetchConstellations().then(data => { if (current) setGroups(data) })
-    return () => { current = false }
-  }, [requested])
   useEffect(() => {
     if (!selectedSat) setExpanded(false)
   }, [selectedSat])
@@ -103,33 +100,36 @@ export default function LiveTrackingView() {
         )}</div>
         <div className="instrument-tools">{panels.map(name=>
           <button key={name} aria-expanded={panel===name} onClick={()=>{
-            if (name==='Layers') setRequested(true)
             setPanel(panel===name ? null : name)
           }}><HudIcon name={name==='Layers'?'status':name==='Radar'?'radar':'telemetry'}/>{name}</button>
         )}</div>
       </div>
       <div className="orbit-workspace">
         <div className="tracking-view__scene-container">
-          <WebGLErrorBoundary>
+          {map || failed ? <OrbitMap onSelect={select}/> : <WebGLErrorBoundary onUnavailable={setFailed} fallback={<OrbitMap onSelect={select}/> }>
             {!ready && !failed && <span className="earth-loading" role="status">Preparing Earth…</span>}
             <Suspense fallback={<div className="earth-wait">Loading orbital viewer…</div>}>
-              <OrbitScene trails={trails} labels={labels} rotate={rotate} groups={groups} activeGroups={active}
+              <OrbitScene economy={economy} trails={trails} labels={labels} rotate={rotate} groups={groups} activeGroups={active}
                 onSelect={select} onReady={setReady} onUnavailable={setFailed} />
             </Suspense>
-          </WebGLErrorBoundary>
+          </WebGLErrorBoundary>}
         </div>
         <div className="scope-caption">
           <strong>{selectedSat?.name ?? 'Earth overview'}</strong>
-          <span>{results.length} of {satellites.length} objects · {lastSyncTime}</span>
+          <span>{results.length} of {satellites.length} objects · {failed ? '2D fallback' : map ? '2D map' : 'SGP4'}</span>
         </div>
+        <button className="data-health" aria-expanded={panel==='Data health'} aria-label="Data health"
+          onClick={()=>setPanel('Data health')}>
+          <span className={apiStatus==='ONLINE'?'ok':''}/>{apiStatus==='SYNCING'?'Syncing':!snapshot?'Demo':apiStatus==='ONLINE'?'CelesTrak':'Cached'} · Data
+        </button>
         <div className="camera-tools">
-          <button onClick={reset} title="Reset filters and center India"><HudIcon name="center"/>India</button>
-          {selectedSat && !failed && <button onClick={triggerRecenter}>Follow</button>}
+          <button onClick={reset} title="Reset filters and view"><HudIcon name="center"/>{map || failed ? 'Reset':'India'}</button>
+          {selectedSat && !failed && !map && <button onClick={triggerRecenter}>Follow</button>}
           {document.fullscreenEnabled && <button aria-label={full?'Exit fullscreen':'Fullscreen'} title="Fullscreen"
             onClick={()=>{void (full ? document.exitFullscreen() : root.current?.requestFullscreen())?.catch(()=>{})}}>
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2"><path d={full?'M9 3v6H3m12-6v6h6M9 21v-6H3m12 6v-6h6':'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6'}/></svg></button>}
         </div>
-        {!panel && !selectedSat && <div className="orbit-key"><span>Spacecraft</span><span>Debris</span><span>Altitude compressed</span></div>}
+        {!panel && !selectedSat && !map && !failed && <div className="orbit-key"><span>Spacecraft</span><span>Debris</span><span>Altitude compressed</span></div>}
         {panel && <>
           <div className="panel-shade" onClick={()=>setPanel(null)}/>
           <div className={'flight-panel'+(searchOpen?' search-panel':'')}>
@@ -145,17 +145,23 @@ export default function LiveTrackingView() {
             </>}
             {panel==='Radar' && <OverheadRadar satellites={satellites} onSelectSat={select}/>}
             {panel==='Telemetry' && <TelemetryReadout/>}
+            {panel==='Data health' && <DataHealth onSelect={select}/>}
             {panel==='Layers' && <>
+              <div className="layer-list">
+                <button aria-pressed={map || failed} onClick={()=>{setReady(false);setMap(!(map || failed));setFailed(false);setPanel(null)}}>{failed?'Retry 3D':'2D map'}</button>
+                <button aria-pressed={economy} disabled={map || failed} onClick={()=>{setEconomy(!economy);setRotate(false)}}>Battery saver</button>
+              </div>
+              <div hidden={map || failed}>
               <div className="layer-list">
                 <button aria-pressed={trails} onClick={()=>setTrails(!trails)}>Orbit rings</button>
                 <button aria-pressed={labels} onClick={()=>setLabels(!labels)}>Object names</button>
-                <button aria-pressed={rotate} disabled={!!selectedSat} onClick={()=>setRotate(!rotate)}>Auto rotate</button>
+                <button aria-pressed={rotate} disabled={!!selectedSat || economy} onClick={()=>setRotate(!rotate)}>Auto rotate</button>
               </div>
               <p>Navigation constellations</p>
               <div className="layer-list">{CONSTELLATION_GROUPS.map(g=>
                 <button className="constellation-lens__pill" key={g} disabled={!groups?.[g].length}
                   aria-pressed={active.has(g)} onClick={()=>toggle(g)}>{CONSTELLATION_LABELS[g]} · {groups ? groups[g].length || 'Unavailable' : 'Loading'}</button>)}</div>
-              <p>Orbit rings and altitudes are schematic. The selected path uses propagated positions.</p>
+              <p>Orbit rings and altitudes are schematic. The selected path uses propagated positions.</p></div>
             </>}
           </div>
         </>}
@@ -163,7 +169,7 @@ export default function LiveTrackingView() {
       <div className="time-dock"><TimeControls/><LiveDateline/></div>
       {selectedSat && <button className="sheet-toggle" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
         {expanded ? 'Collapse details ↓' : selectedSat.name+' · '+selectedSat.altKm.toFixed(0)+' km · Details ↑'}</button>}
-      <SatelliteDetailDrawer/>
+      <SatelliteDetailDrawer flatMap={map || failed}/>
     </div>
   )
 }

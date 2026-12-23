@@ -1,11 +1,11 @@
-import { Suspense, useEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import * as THREE from 'three'
 import * as satellite from 'satellite.js'
 import { useSatellites } from '../context/SatelliteContext'
-import { geodeticToVector3 } from '../services/satelliteData'
+import { type SatelliteItem, geodeticToVector3, elementKey, createRecord } from '../services/satelliteData'
 import {
   CONSTELLATION_GROUPS,
   type ConstellationGroup,
@@ -64,11 +64,11 @@ function FirstFrame({ onReady }: { onReady: (ready: boolean) => void }) {
 }
 
 // Earth-fixed track sampled across one period, refreshed on mission minutes.
-function TargetPath({ tle1, tle2, period }: {tle1: string; tle2: string; period: number}) {
+function TargetPath({ elements, period }: {elements: string; period: number}) {
   const {simTime} = useSatellites()
   const minute = Math.floor(simTime / 60000)
   const line = useMemo(() => {
-    const rec = satellite.twoline2satrec(tle1,tle2)
+    const rec = createRecord(JSON.parse(elements))
     const points: THREE.Vector3[] = []
     const colors: number[] = []
     for (let i = -96; i <= 96; i++) {
@@ -85,7 +85,7 @@ function TargetPath({ tle1, tle2, period }: {tle1: string; tle2: string; period:
     const geometry = new THREE.BufferGeometry().setFromPoints(points)
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,3))
     return new THREE.Line(geometry, new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.92}))
-  }, [tle1,tle2,period,minute])
+  }, [elements,period,minute])
   useEffect(()=>()=>{line.geometry.dispose(); line.material.dispose()},[line])
   return <primitive object={line}/>
 }
@@ -122,12 +122,12 @@ function ConstellationGroupPoints({ group, sats }: { group: ConstellationGroup; 
     [geometry, material],
   )
 
-  // Parsing a TLE is expensive — parse each element set once and reuse the satrec.
+  // Parsing orbital elements is expensive — parse each element set once and reuse the satrec.
   const satrecs = useMemo(() => {
     const map = new Map<number, ReturnType<typeof satellite.twoline2satrec>>()
     for (const sat of sats) {
       try {
-        map.set(sat.noradId, satellite.twoline2satrec(sat.tle1, sat.tle2))
+        map.set(sat.noradId, satellite.json2satrec(sat.omm))
       } catch {
         // malformed element set — leave it out of the lens
       }
@@ -146,7 +146,7 @@ function ConstellationGroupPoints({ group, sats }: { group: ConstellationGroup; 
       for (const sat of sats) {
         const rec = satrecs.get(sat.noradId)
         let visible = false
-        if (rec && !rec.error) {
+        if (rec) {
           try {
             const pv = satellite.propagate(rec, now)
             if (pv && pv.position && typeof pv.position !== 'boolean') {
@@ -206,6 +206,7 @@ function ConstellationPoints({
 }
 
 interface SceneProps {
+  economy: boolean
   trails: boolean
   labels: boolean
   rotate: boolean
@@ -216,7 +217,42 @@ interface SceneProps {
   onUnavailable: (value: boolean) => void
 }
 
-export default function OrbitScene({trails,labels,rotate,groups,activeGroups,onSelect,onReady,onUnavailable}: SceneProps) {
+// One draw call for the debris cloud. Selected objects retain the detailed marker.
+function DebrisCloud({items,onSelect}:{items:SatelliteItem[], onSelect:SceneProps['onSelect']}) {
+  const ref = useRef<THREE.InstancedMesh>(null)
+  const elapsed = useRef(0)
+  const matrix = useMemo(()=>new THREE.Matrix4(),[])
+  const point = useMemo(()=>new THREE.Vector3(),[])
+  const next = useMemo(()=>new THREE.Vector3(),[])
+  useLayoutEffect(()=>{elapsed.current=0},[items])
+  useFrame(({camera},dt)=>{
+    const mesh = ref.current
+    if (!mesh) return
+    elapsed.current = Math.min(1,elapsed.current+dt/1.5)
+    items.forEach((item,i)=>{
+      point.set(...item.pos3D)
+      if (item.nextPos) point.lerp(next.set(...item.nextPos),elapsed.current)
+      const radius = THREE.MathUtils.clamp(camera.position.distanceTo(point)*0.0034,0.011,0.055)
+      mesh.setMatrixAt(i,matrix.makeScale(radius,radius,radius).setPosition(point))
+    })
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.boundingSphere = null
+  })
+  return <instancedMesh ref={ref} args={[undefined,undefined,items.length]} frustumCulled={false}
+    onClick={event=>{
+      const index = event.instanceId
+      if (index===undefined || !items[index] || event.ray.intersectsSphere(earthSphere) &&
+          event.ray.intersectSphere(earthSphere,point) && event.ray.origin.distanceTo(point)<event.distance) return
+      event.stopPropagation()
+      onSelect(items[index])
+    }}>
+    <sphereGeometry args={[1,8,6]}/>
+    <meshBasicMaterial color="#ff864c" toneMapped={false}/>
+  </instancedMesh>
+}
+const earthSphere = new THREE.Sphere(new THREE.Vector3(),2)
+
+export default function OrbitScene({economy,trails,labels,rotate,groups,activeGroups,onSelect,onReady,onUnavailable}: SceneProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null)
   const { filteredSatellites, selectedSat, recenterTrigger, resetViewTrigger, timeRate } = useSatellites()
   const { profile } = useAdaptiveRendering()
@@ -224,50 +260,10 @@ export default function OrbitScene({trails,labels,rotate,groups,activeGroups,onS
   useEffect(()=>{ onUnavailable(!hasWebGL) },[hasWebGL,onUnavailable])
   const markers = selectedSat && !filteredSatellites.some(s=>s.id===selectedSat.id)
     ? [...filteredSatellites,selectedSat] : filteredSatellites
-  if (!hasWebGL) {
-    return (
-      <div className="orbit-canvas-container" role="region" aria-label="2D telemetry mode">
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            height: '100%',
-            width: '100%',
-            background: 'radial-gradient(circle at center, #0b1a2e 0%, #05070a 85%)',
-            color: '#e6edf3',
-            textAlign: 'center',
-            padding: '24px',
-            boxSizing: 'border-box',
-          }}
-        >
-          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#ff6b1a" strokeWidth="1.4" style={{ marginBottom: 12 }} aria-hidden="true">
-            <circle cx="12" cy="12" r="4.4" />
-            <ellipse cx="12" cy="12" rx="10" ry="4.6" transform="rotate(-24 12 12)" strokeOpacity="0.5" />
-            <circle cx="20.6" cy="11" r="1.15" fill="#ff6b1a" stroke="none" />
-          </svg>
-          <div
-            style={{
-              fontFamily: 'ui-monospace, SFMono-Regular, monospace',
-              color: '#ff6b1a',
-              fontSize: 11,
-              letterSpacing: '0.12em',
-              marginBottom: 8,
-            }}
-          >
-            NETRA  /  POSITION LIST
-          </div>
-          <p style={{ maxWidth: 400, fontSize: 13, color: '#8b94a3', lineHeight: 1.5 }}>
-            WebGL 2 is unavailable. Choose an object to inspect its estimated position.
-          </p>
-          <div className="fallback-list">
-            {markers.map(s => <button key={s.id} onClick={()=>onSelect(s)}>{s.name} · {s.lat.toFixed(1)}°, {s.lng.toFixed(1)}°</button>)}
-          </div>
-        </div>
-      </div>
-    )
-  }
+  const debris = useMemo(()=> !labels && filteredSatellites.length>=32
+    ? filteredSatellites.filter(s=>s.type==='debris' && s.id!==selectedSat?.id) : [],
+    [labels,filteredSatellites,selectedSat?.id])
+  if (!hasWebGL) return null
 
   return (
     <div className="orbit-canvas-container">
@@ -277,8 +273,15 @@ export default function OrbitScene({trails,labels,rotate,groups,activeGroups,onS
       <Canvas
         role="img"
         aria-label="Interactive 3D globe showing Bharat's satellites and debris in orbit — use mouse to rotate, scroll to zoom, click a satellite to inspect"
-        shadows={profile.shadows}
-        dpr={profile.dpr}
+        onCreated={({gl})=>{
+          gl.domElement.addEventListener('webglcontextlost',event=>{
+            event.preventDefault()
+            if (gl.domElement.isConnected) onUnavailable(true)
+          },{once:true})
+        }}
+        frameloop={economy?'demand':'always'}
+        shadows={false}
+        dpr={economy ? 0.85 : profile.dpr}
         camera={{ position: [1.75, 2.95, -7.35], fov: 45 }}
         gl={{ antialias: true, alpha: true }}
       >
@@ -287,18 +290,17 @@ export default function OrbitScene({trails,labels,rotate,groups,activeGroups,onS
           position={[6, 4, -4]}
           intensity={2.05}
           color="#fffdf8"
-          castShadow={profile.shadows}
-          shadow-mapSize={[profile.shadowMapSize, profile.shadowMapSize]}
         />
         <pointLight position={[-7, -3, 5]} intensity={3} color="#005577" />
         <Suspense fallback={<EarthFallback />}>
-          <Earth segments={profile.sphereSegments} />
+          <Earth segments={economy ? 32 : profile.sphereSegments} />
           <GroundStationBeam />
           <FirstFrame onReady={onReady} />
-          <Starfield3D count={profile.starCount} />
-          {selectedSat && <TargetPath tle1={selectedSat.tle1} tle2={selectedSat.tle2} period={selectedSat.periodMin}/>}
+          <Starfield3D count={economy ? 240 : profile.starCount} />
+          {selectedSat && <TargetPath elements={elementKey(selectedSat)} period={selectedSat.periodMin}/>}
           {groups && <ConstellationPoints activeGroups={activeGroups} groups={groups} />}
-          {markers.map((sat) => (
+          {!!debris.length && <DebrisCloud items={debris} onSelect={onSelect}/>}
+          {markers.map((sat) => debris.length && sat.type==='debris' && selectedSat?.id!==sat.id ? null : (
             <SatelliteMarker
               key={sat.id}
               sat={sat}
@@ -320,7 +322,7 @@ export default function OrbitScene({trails,labels,rotate,groups,activeGroups,onS
           zoomSpeed={0.85}
           enablePan
           panSpeed={0.45}
-          autoRotate={rotate && !selectedSat && timeRate !== 0}
+          autoRotate={!economy && rotate && !selectedSat && timeRate !== 0}
           autoRotateSpeed={0.35}
           enableDamping
           dampingFactor={0.06}

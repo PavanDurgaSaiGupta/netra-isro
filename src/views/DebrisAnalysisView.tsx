@@ -35,7 +35,7 @@ const CONJUNCTION_SCREENING_DATA: ConjunctionPair[] = [
   {
     id: 'conj-02',
     primaryAsset: 'RISAT-2B',
-    noradPrimary: 44252,
+    noradPrimary: 44233,
     chaserObject: 'IRIDIUM 33 DEBRIS',
     noradChaser: 33777,
     missDistanceKm: 0.74,

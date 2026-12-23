@@ -1,0 +1,41 @@
+name: Refresh orbital data
+on:
+  schedule:
+    - cron: '37 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+concurrency:
+  group: netra-orbital-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/checkout@v4
+        with:
+          ref: netra-data
+          path: snapshot
+      - name: Check provider release and validate orbital elements
+        run: node --import tsx scripts/sync-orbits.mjs snapshot/catalog.json
+      - name: Publish only a validated change
+        working-directory: snapshot
+        run: |
+          if git diff --quiet -- catalog.json; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add catalog.json
+          git commit -m 'Refresh CelesTrak orbital snapshot'
+          git push origin HEAD:netra-data

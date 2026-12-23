@@ -143,3 +143,45 @@
   .cockpit .flight-bar{padding:3px 8px}
   .cockpit .camera-tools {bottom:4px}
 }
+.scope-caption {max-width:calc(100% - 170px)}
+.scope-caption strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cockpit .data-health {
+  position:absolute;top:20px;right:20px;z-index:2;display:flex;align-items:center;gap:8px;
+  min-height:38px;padding:0 12px;color:#d9eafa;background:#09141fea;
+  border:1px solid #32485c;border-radius:8px;font:12px var(--font-mono);cursor:pointer;
+}
+.cockpit .data-health:hover {border-color:#63fede}
+.data-health span {width:7px;height:7px;border-radius:50%;background:#ffb350}
+.data-health .ok {background:#63fede;box-shadow:0 0 8px #63fede70}
+.cockpit .aged {color:#ffc069}
+.layer-list a {color:#63fede;align-self:center;padding:8px}
+.flat-earth {
+  position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;
+  align-items:center;padding:78px 16px 58px;container-type:size;
+}
+.map-surface {
+  flex:none;width:min(100%,140cqh);aspect-ratio:2;position:relative;
+  background-size:100% 100%;border:1px solid #314156;border-radius:6px;
+}
+.map-surface button {
+  position:absolute;padding:0;width:7px;height:7px;transform:translate(-50%,-50%);
+  border:1px solid #060c15;border-radius:50%;background:currentColor;cursor:pointer;
+}
+.map-surface button:is(:hover,:focus-visible,[aria-pressed=true]) {
+  z-index:1;outline:2px solid white;outline-offset:3px;
+}
+.flat-earth .fallback-list {width:100%;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));overscroll-behavior:contain}
+.flat-earth .fallback-list button {overflow:hidden;text-overflow:ellipsis}
+@media(max-width:700px){
+  .cockpit .data-health{top:10px;right:10px;padding:0 8px;font-size:11px;gap:5px}
+  .scope-caption{max-width:calc(100% - 143px)}
+  .flat-earth{padding-top:64px}
+}
+@media(max-height:520px) and (orientation:landscape){
+  .flat-earth{padding:6px 142px 6px 8px;flex-direction:row;gap:8px}
+  .flat-earth .fallback-list{margin:0;max-height:100%;max-width:45%}
+  .map-surface{width:min(54%,190cqh)}
+}
+.older-epochs summary {color:#ffc069;cursor:pointer;padding:6px 0}
+.cockpit .older-epochs .layer-list button {white-space:normal;text-align:left}
+@media(max-width:420px){.measurements dd{font-size:12px}.measurements{gap:12px 6px}}

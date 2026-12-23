@@ -174,8 +174,8 @@ export default function InstructionsView() {
             <Steps
               items={[
                 <>CelesTrak supplies orbital elements for the SGP4 model. SatNOGS provides radio transmitter information.</>,
-                <>If a feed is unreachable or rate-limited, NETRA falls back to a bundled demo catalog so the sky is never empty.</>,
-                <>The object count depends on the available feeds and your active filters.</>,
+                <>NETRA checks a shared catalog every 30 minutes. If the download fails, it uses a saved copy or the bundled demo.</>,
+                <>Open Data to inspect each release and find older elements. LIVE follows the current time. Each position is an estimate from the orbital elements.</>,
               ]}
             />
           </section>
@@ -186,10 +186,10 @@ export default function InstructionsView() {
             <h2 className="guide-card__title">If something looks off</h2>
             <Steps
               items={[
-                <><strong>Empty canvas instead of the globe.</strong> Your browser could not provide WebGL; NETRA shows a 2D telemetry notice and keeps the data panels alive. Try another browser or enable hardware acceleration.</>,
+                <><strong>2D map instead of the globe.</strong> If WebGL is unavailable, you can still search the map and select objects. Open Layers and choose Retry 3D to try again.</>,
                 <><strong>Satellites without name labels.</strong> Tap a marker or enable Object names in Layers.</>,
-                <><strong>403 warnings in the browser console.</strong> The public TLE feeds are rate-limited; the demo fallback covers the gap automatically.</>,
-                <><strong>Frames turn choppy over time.</strong> The tier system has already trimmed effects — closing other GPU-heavy tabs helps on low-end machines.</>,
+                <><strong>Cached or demo elements.</strong> Use Data → Check snapshot to try the shared catalog again. If the provider is unavailable, NETRA keeps the last validated release.</>,
+                <><strong>Frames turn choppy over time.</strong> Turn on Battery saver in Layers, hide object names or switch to the 2D map.</>,
               ]}
             />
           </section>

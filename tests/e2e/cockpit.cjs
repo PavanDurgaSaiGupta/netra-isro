@@ -2,6 +2,55 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 
+// Exercise the production CSP, real worker and storage with deterministic GP data.
+async function checkSharedCatalog(browser,url) {
+  const { snapshot } = await import('../orbitFixture.mjs')
+  const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
+  const errors = []
+  const workers = []
+  let mode='valid'
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('worker',w=>workers.push(w.url()))
+  page.setDefaultTimeout(20000)
+  await page.route(/^https:/,route=>{
+    const target=new URL(route.request().url())
+    if (target.hostname==='celestrak.org') errors.push('Unexpected CelesTrak request')
+    if (target.hostname!=='raw.githubusercontent.com' || mode==='blocked') return route.abort()
+    const now=Date.now()
+    const json=mode==='valid' ? {...snapshot,publishedAt:now-1000,retrievedAt:now} : {schema:1}
+    return route.fulfill({status:200,json})
+  })
+  await page.goto(url+'tracking')
+  const fullList = page.locator('.scope-caption').filter({hasText:'15 of 15'})
+  await fullList.waitFor()
+  await page.locator('.earth-loading').waitFor({state:'detached'})
+  assert(workers.some(name=>name.includes('propagation.worker')))
+  const search = page.getByRole('combobox')
+  await search.fill('100607')
+  await search.press('Enter')
+  await page.locator('.sheet-toggle').click()
+  await page.locator('.sat-drawer__tle-box').filter({hasText:'NORAD 100607'}).waitFor()
+  await page.keyboard.press('Escape')
+  await search.fill('')
+  await page.getByLabel('Close panel').click()
+  await page.getByRole('button',{name:'Layers',exact:true}).click()
+  await page.getByText('Battery saver',{exact:true}).click()
+  await page.getByText('2D map',{exact:true}).click()
+  await page.locator('.map-surface').waitFor()
+  assert.equal(await page.locator('.map-surface button').count(),15)
+  mode='invalid'
+  await page.getByLabel('Data health').click()
+  await page.getByText('Check snapshot',{exact:true}).click()
+  await page.getByText('Showing the last saved snapshot.').waitFor()
+  mode='blocked'
+  await page.reload()
+  await page.locator('.data-health').filter({hasText:'Cached'}).waitFor()
+  await fullList.waitFor()
+  assert.deepEqual(errors,[])
+  await page.close()
+  console.log('Passed snapshot, worker, six-digit search, 2D map and cache recovery')
+}
+
 async function main() {
   const server = await (await import('vite')).preview({ preview: { port: 0, host: '127.0.0.1' } })
   const url = server.resolvedUrls.local[0]
@@ -11,6 +60,7 @@ async function main() {
       channel: process.env.BROWSER_CHANNEL || undefined,
       args: ['--enable-unsafe-swiftshader'],
     })
+    await checkSharedCatalog(browser,url)
     for (const [width, height] of [[390,844],[1024,768],[1440,900],[320,640],[844,390],[1280,720]]) {
       const page = await browser.newPage({
         viewport: { width,height }, hasTouch: width < 1000, isMobile: width < 1000,
@@ -47,7 +97,8 @@ async function main() {
       assert.deepEqual(blocked, [], 'Blocked controls at '+width+'px: '+blocked.join(', '))
       await page.getByRole('button',{name:'Layers',exact:true}).click()
       assert.equal(await page.locator('.constellation-lens__pill').count(),4)
-      await page.getByText('Object names',{exact:true}).click()
+      if (width === 1280) await page.getByText('Retry 3D',{exact:true}).waitFor()
+      else await page.getByText('Object names',{exact:true}).click()
       await page.getByLabel('Close panel').click()
       await page.getByLabel('Pause clock').click()
       await page.getByRole('button',{name:'Telemetry',exact:true}).click()
