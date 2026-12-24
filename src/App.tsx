@@ -10,6 +10,7 @@ import TopBar from './components/shell/TopBar'
 import MobileBottomNav from './components/shell/MobileBottomNav'
 import DataSkeleton from './components/shell/DataSkeleton'
 import ViewBoundary from './components/shell/ViewBoundary'
+import CockpitInvite from './components/CockpitInvite'
 
 const LandingPageView = lazy(() => import('./views/LandingPageView'))
 const LiveTrackingView = lazy(() => import('./views/LiveTrackingView'))
@@ -233,6 +234,7 @@ function AppShell() {
           </div>
         </main>
         <MobileBottomNav />
+      <CockpitInvite />
       </div>
     </div>
   )

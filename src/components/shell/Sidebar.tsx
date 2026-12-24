@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import HudIcon from '../HudIcon'
 
 /**
@@ -162,6 +162,9 @@ export default function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarPr
           ))}
         </ul>
 
+        <Link className="cockpit-sidebar-link" to="/tracking" onClick={handleLinkClick}>
+          Explore 3D cockpit <span aria-hidden="true">↗</span>
+        </Link>
         {/* Version / org id */}
         <footer className="radar-nav__meta hud-text hud__dim">
           <span>NETRA  /  03</span>
