@@ -8,7 +8,7 @@ const key='netra-cockpit-invite-seen'
 export default function CockpitInvite(){
   const location=useLocation()
   const [open,setOpen]=useState(false)
-  const [declined,setDeclined]=useState(()=>localStorage.getItem(key)==='1')
+  const [declined,setDeclined]=useState(false)
   
 
   useEffect(()=>{

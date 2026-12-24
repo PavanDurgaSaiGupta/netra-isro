@@ -1,95 +1,83 @@
-# 🛰️ NETRA — ISRO Mission Control & Orbital Cockpit
+# NETRA · India’s orbit, within reach
 
-[![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-00F0FF?style=for-the-badge&logo=github&logoColor=white)](https://pavandurgasaigupta.github.io/netra-isro/)
-[![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![three.js](https://img.shields.io/badge/three.js-r185-000000?style=flat-square&logo=threedotjs&logoColor=white)](https://threejs.org/)
-[![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
-[![satellite.js](https://img.shields.io/badge/SGP4-satellite.js-FF6B1A?style=flat-square)](https://github.com/shashwatak/satellite-js)
+An independent, educational satellite tracking project with an interactive 3D cockpit, an orbital catalog and a mission clock.
 
-> **NETRA v3** — an educational orbital explorer. Open the India-centered cockpit, select a spacecraft, scrub mission time and inspect predicted passes over Bengaluru. The header identifies demo, cached and refreshed data.
+[**Open the live project →**](https://pavandurgasaigupta.github.io/netra-isro/) · [**Go straight to the 3D cockpit →**](https://pavandurgasaigupta.github.io/netra-isro/tracking)
 
-**▶ Live: [pavandurgasaigupta.github.io/netra-isro](https://pavandurgasaigupta.github.io/netra-isro/)**
+![NETRA orbital tracking cockpit showing Earth and tracked objects over India](public/images/netra-cockpit.png)
 
----
+## Project preview
 
-## ✨ What it does
+See the globe in [desktop view](public/images/netra-cockpit.png) or [mobile view](public/images/netra-mobile-cockpit.png). The [About page](https://pavandurgasaigupta.github.io/netra-isro/about) explains the project. Open **3D COCKPIT** in the navigation to explore it.
 
-### 🌍 Live 3D orbital cockpit
-- Photoreal Earth (day/normal/specular/cloud textures) with an additive atmosphere shader, starfield, orbit planes and ground-station beam — rendered with **react-three-fiber**.
-- A Web Worker runs **SGP4** (satellite.js) every 1.5 seconds of active viewing. The cockpit interpolates marker positions between ticks. The simulation clock controls prediction time, independently of catalog updates.
-- Click any object: the camera flies to it, and a staged **dossier drawer** slides in — identity, kinematics (rolling odometer digits), ground-station look angles from ISTRAC Bengaluru, real radio transmitter profiles, and next-pass predictions.
-- The selected path samples SGP4 over one period in Earth-fixed coordinates. Overview orbit rings and altitude scale are schematic. Layers controls names, rings, rotation and navigation constellations.
+## Explore the cockpit
 
-### ⏱ Mission time
-- **Scrub the mission**: −10 m to +10 m steps, pause, or run the whole simulation at 1× / 10× / 60× — every orbit, trail, radar blip and telemetry readout follows the simulation clock.
-- **Live dateline**: a bottom-edge timeline with a NOW marker and every DSSAM alert plotted as an event tick — draggable by pointer or keyboard (`role="slider"`).
+- **Track objects on a 3D globe.** Search by name or NORAD ID, select a spacecraft and inspect its orbital path and telemetry.
+- **Follow mission time.** Pause, scrub and change the simulation rate while orbital positions and readouts update.
+- **Inspect passes over Bengaluru.** View predicted rise, maximum elevation, set and countdown estimates.
+- **Switch to 2D.** Use the clickable map when WebGL is unavailable, or enable Battery saver on the globe.
+- **Check element freshness.** The data panel shows source and per-object epochs, with a filter for records updated within the past 48 hours.
 
-### 📡 Orbital data and predictions
-| Source | What it feeds |
-| --- | --- |
-| [CelesTrak GP API](https://celestrak.org/) (Dr. T.S. Kelso) | Selected Indian missions, ISS, up to 30 fragments per debris family and four navigation overlays (IRNSS, GPS, Galileo, BeiDou) |
-| Mission clock | Simulated ISS coordinates and radar use the same orbital elements as the globe. Live-mode ISS region lookup uses WhereTheISS.at. |
-| [SatNOGS DB](https://db.satnogs.org/) (Libre Space Foundation) | Real RF transmitter profiles — downlink frequencies, modes, baud rates — in the dossier |
-| Client-side SGP4 | **Pass predictions** over ISTRAC Bengaluru (48 h horizon, coarse+refined scan): AOS → max elevation → LOS, with live countdowns |
+## Screenshots
 
-### 🧭 Instrument interface (v2)
-- **Direct launch** — opens immediately with a selectable 2D map and list if WebGL 2 is unavailable. A compact toolbar provides search, radar, telemetry and display options.
-- **Radar-first navigation** — the sidebar is a live polar scope; your routes are contacts under a rotating sweep.
-- **Page transitions as maneuvers**, kinetic hero choreography, Lenis-smooth landing scroll, orbit-band ticker — one motion grammar (GSAP + `@gsap/react`, `prefers-reduced-motion` respected).
-- **A11y-first**: real buttons everywhere, `aria-pressed`/`aria-sort`/`aria-live`, single `h1` per page, keyboard-operable diagnostic rows/sort headers, ≥24 px hit areas, AA contrast tokens, ESC closes the drawer, error boundaries on every lazy route.
+| 3D tracking cockpit | Mobile cockpit |
+|:--:|:--:|
+| ![Desktop NETRA 3D cockpit](public/images/netra-cockpit.png) | ![NETRA cockpit at a mobile screen size](public/images/netra-mobile-cockpit.png) |
 
-### How the catalog stays current
+[Launch the 3D cockpit](https://pavandurgasaigupta.github.io/netra-isro/tracking)
 
-[Refresh orbital data](https://github.com/PavanDurgaSaiGupta/netra-isro/actions/workflows/orbits.yml) runs on GitHub Actions every two hours at minute 37 UTC. The job limits directory checks to once per hour, compares provider release times, fetches GP CSV once per group when needed, selects the newest epoch for each NORAD ID and tests SGP4 before publishing. It stops on HTTP errors, failed validation or a large unexpected drop in coverage. The [last good snapshot](https://github.com/PavanDurgaSaiGupta/netra-isro/tree/netra-data) remains available independently of Pages builds. Check the workflow logs before manually rerunning a failed job. Respect the [CelesTrak usage policy](https://celestrak.org/usage-policy.php).
+## Orbital data
 
-The viewer checks the shared snapshot at startup, on reconnect and every 30 minutes while visible. Open **Data** in the cockpit to check manually. A failed request or release older than six hours shows a cached status. IndexedDB retains the latest validated snapshot when available. The bundled demo is the last fallback. A fresh download can contain older individual elements. The data panel flags epochs over 48 hours old and each dossier shows the reference time in UTC. Select **Last 48h only** to restrict the cockpit to recent elements. This filter uses wall time even when the mission clock is paused. Open an older entry to clear that filter and inspect the record.
+The viewer reads a shared CelesTrak General Perturbations snapshot. A GitHub Actions workflow checks for new releases every two hours, publishes validated snapshots separately from the website, and verifies that the public file can propagate the tracked objects. GP directories are checked no more than once per hour. The viewer caches a validated copy in IndexedDB when the browser allows it.
 
-For matching NORAD and international IDs, a new release retains a previous orbit if its epoch is newer and it still propagates. Each workflow run checks the public GitHub copy against the expected snapshot, propagates the tracked objects and reports the older IDs in the run summary. A mismatched file, a propagation failure or a release at least six hours old fails verification.
+Orbital element quality depends on the published source. An element’s epoch is the reference time for its orbital estimate. Old element epochs remain visible in the cockpit’s Data panel. The **Last 48h only** control filters by element epoch. A snapshot or download timestamp does not mean every element has a recent epoch.
 
-Use **Layers** to enable battery saver or switch to the 2D map. For device testing, open **Layers → Run 6s frame test** with battery saver off. Keep the tab visible. The test reports the 3D render loop's average FPS, the 95th percentile frame interval and the drawing buffer size locally. It does not measure GPU execution time directly. Check touch selection, zoom, resume and 3D recovery separately on Android Chrome and iPhone Safari.
+NETRA calculates SGP4 positions in the browser with a Web Worker. Results are estimates for visualization and education. They are not operational tracking or collision avoidance advice.
 
-## 🚀 Quick start
+## Run locally
+
+Requires Node.js 22 or later.
 
 ```bash
 git clone https://github.com/PavanDurgaSaiGupta/netra-isro.git
 cd netra-isro
-npm install
-npm run dev        # → http://localhost:5173/netra-isro/
+npm ci
+npm run dev
 ```
+
+For the repository’s GitHub Pages base path, open the local address Vite prints with `/netra-isro/`.
+
+## Check changes
 
 ```bash
-npm run build      # typecheck + production bundle → dist/
-npm run test:cockpit # after build, with Playwright Chromium installed or BROWSER_CHANNEL=chrome
-npm run deploy     # build + publish dist/ to GitHub Pages (gh-pages branch)
-npm test           # regression suite (OMM and TLE validation, SGP4, cache safeguards, IST clock)
-npm run lint       # oxlint
+npm run lint
+npx tsc -b --noEmit
+npm test
+npm run build
+npm run test:cockpit
+npm run test:mobile
 ```
 
-## 🧱 Stack
+The mobile suite emulates iPhone Safari and Android Chrome in browser engines on the test computer. Its render benchmark reports frame rate, 95th percentile frame time, slow frames and render size. For physical device testing, open **Layers → Run 6s frame test** on the phone.
 
-React 19 · TypeScript · Vite 8 · react-three-fiber + three.js · satellite.js (SGP4) · GSAP + @gsap/react · Lenis · hand-built tokenized design system (BEM, no UI framework) · oxlint · GitHub Pages.
+## Built with
 
-## 📁 Project structure
+React · TypeScript · Vite · Three.js · React Three Fiber · satellite.js · SGP4 · Web Workers · Playwright
 
-```
-src/
-├── services/        # catalog, snapshot, SGP4 worker, passes,
-│                    # constellations, satnogs, issTrack — all keyless, cached, paced
-├── context/         # SatelliteContext — propagation tick + simulation-time control
-├── components/
-│   ├── orbit/       # Earth, SatelliteMarker (plane-corrected trails), CameraController
-│   ├── console/     # dossier drawer, telemetry, alerts feed, time controls, dateline
-│   └── shell/       # radar nav, top bar, view boundary
-├── views/           # landing · live tracking · catalog · debris · alerts · about
-└── lib/motion.ts    # motion tokens + reduced-motion helpers
-docs/specs/          # design contracts ("Living Instrument", START HERE 8)
-```
+## Data and project links
 
-## ⚠️ Disclaimer
+- [CelesTrak GP data](https://celestrak.org/NORAD/elements/) provides the shared orbital elements. [Usage policy](https://celestrak.org/usage-policy.php).
+- [SatNOGS DB](https://db.satnogs.org/) supplies radio profile information where available.
+- [Orbital data refresh workflow](https://github.com/PavanDurgaSaiGupta/netra-isro/actions/workflows/orbits.yml) and [latest runs](https://github.com/PavanDurgaSaiGupta/netra-isro/actions/workflows/orbits.yml).
 
-Independent **educational** visualization — not an official ISRO service. Positions are SGP4-propagated estimates; seed elements, alerts and risk scenarios are illustrative, not operational guidance. Data courtesy of [CelesTrak](https://celestrak.org/), [WhereTheISS.at?](https://wheretheiss.at/) and [SatNOGS DB](https://db.satnogs.org/).
+## About this project
+
+NETRA is an independent educational visualization inspired by space situational awareness. It is not operated, endorsed or maintained by ISRO. Satellite positions are model estimates, and demo alerts or risk scenarios are illustrative.
+
+## Topics
+
+`isro` · `satellite-tracking` · `space-situational-awareness` · `orbital-mechanics` · `sgp4` · `threejs` · `react-three-fiber` · `typescript` · `webgl`
 
 ---
 
-Built by [PavanDurgaSaiGupta](https://github.com/PavanDurgaSaiGupta) · ⭐ Star the repo if the mission console speaks to you.
+Made as an independent project by [PavanDurgaSaiGupta](https://github.com/PavanDurgaSaiGupta).
