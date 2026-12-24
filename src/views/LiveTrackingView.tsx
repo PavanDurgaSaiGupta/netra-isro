@@ -84,7 +84,7 @@ export default function LiveTrackingView() {
   function select(sat: SatelliteItem) {
     if (!results.some(s=>s.id===sat.id)) { setSearchQuery(''); setFilterRegime('ALL') }
     setRotate(false)
-    if (selectedSat?.id === sat.id) triggerRecenter()
+    if (selectedSat?.id === sat.id) triggerResetView()
     else setSelectedSat(sat)
     setPanel(null)
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()

@@ -4,6 +4,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import * as THREE from 'three'
+import { gsap } from '../lib/motion'
 import * as satellite from 'satellite.js'
 import { useSatellites } from '../context/SatelliteContext'
 import { type SatelliteItem, geodeticToVector3, elementKey, createRecord } from '../services/satelliteData'
@@ -230,6 +231,40 @@ function AdaptiveProfile({economy,report}:{economy:boolean,report:boolean}) {
   return null
 }
 
+function DoubleTapFocus({controlsRef}:{controlsRef:React.RefObject<OrbitControlsImpl|null>}) {
+  const last=useRef({time:0,x:0,y:0})
+  const camera=useThree(state=>state.camera)
+  const clock=useRef<gsap.core.Tween|null>(null)
+  useEffect(()=>()=>{clock.current?.kill()},[])
+  return <group onPointerDown={event=>{
+    if(event.nativeEvent.pointerType!=='touch')return
+    const time=performance.now()
+    const previous=last.current
+    const dx=event.clientX-previous.x
+    const dy=event.clientY-previous.y
+    last.current={time,x:event.clientX,y:event.clientY}
+    if(time-previous.time>360 || dx*dx+dy*dy>32*32)return
+    const controls=controlsRef.current
+    if(!controls || !event.ray.intersectSphere(earthSphere,new THREE.Vector3()))return
+    const focus=event.ray.intersectSphere(earthSphere,new THREE.Vector3())
+    if(!focus)return
+    event.stopPropagation()
+    clock.current?.kill()
+    const targetEnd=focus.clone().multiplyScalar(1.015)
+    const direction=camera.position.clone().sub(controls.target).normalize()
+    const distance=THREE.MathUtils.clamp(camera.position.distanceTo(controls.target)*0.78,3.1,12)
+    const cameraEnd=targetEnd.clone().addScaledVector(direction,distance)
+    const state={progress:0}
+    const startTarget=controls.target.clone()
+    const startCamera=camera.position.clone()
+    clock.current=gsap.to(state,{progress:1,duration:.42,ease:'power2.out',onUpdate:()=>{
+      controls.target.lerpVectors(startTarget,targetEnd,state.progress)
+      camera.position.lerpVectors(startCamera,cameraEnd,state.progress)
+      controls.update()
+    }})
+  }} />
+}
+
 interface SceneProps {
   filteredSatellites: SatelliteItem[]
   onTestComplete?: (message:string)=>void
@@ -323,6 +358,7 @@ export default function OrbitScene({filteredSatellites,onTestComplete,economy,tr
         <pointLight position={[-7, -3, 5]} intensity={3} color="#005577" />
         <Suspense fallback={<EarthFallback />}>
           <Earth segments={economy ? 32 : profile.sphereSegments} />
+          <DoubleTapFocus controlsRef={controlsRef} />
           <GroundStationBeam />
           <AdaptiveProfile economy={economy} report={!!onTestComplete} />
           <FirstFrame onReady={onReady} />
